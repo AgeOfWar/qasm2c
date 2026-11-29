@@ -17,12 +17,12 @@ class QasmLexerTest {
     private final QasmLexer lexer = new QasmLexer();
 
     private List<QasmTokenKind> kinds(String source) {
-        return lexer.tokenize(source).stream().map(QasmToken::kind).toList();
+        return lexer.tokenize(source).map(QasmToken::kind).toList();
     }
 
     @Test
     void emptyAndWhitespaceOnlyInputsProduceOnlyEof() {
-        assertEquals(List.of(new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(1, 1, 0))), lexer.tokenize(""));
+        assertEquals(List.of(new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(1, 1, 0))), lexer.tokenize("").toList());
         assertEquals(List.of(new QasmTokenKind.Eof()), kinds("   \t\r\n  \n "));
         assertEquals(List.of(new QasmTokenKind.Eof()), kinds("// only a comment\n  // another comment"));
     }
@@ -181,7 +181,7 @@ class QasmLexerTest {
                         ),
                         new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(1, 35, 0))
                 ),
-                lexer.tokenize(source)
+                lexer.tokenize(source).toList()
         );
     }
 
@@ -213,7 +213,7 @@ class QasmLexerTest {
                         new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(3, 35, 1)),
                         new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(3, 36, 0))
                 ),
-                lexer.tokenize(source)
+                lexer.tokenize(source).toList()
         );
     }
 
@@ -362,7 +362,7 @@ class QasmLexerTest {
 
         String valid = "qreg q[1];";
         assertEquals(
-                lexer.tokenize(valid),
+                lexer.tokenize(valid).toList(),
                 lexer.tokenize(new BufferedReader(new StringReader(valid))).toList()
         );
     }
@@ -371,7 +371,7 @@ class QasmLexerTest {
     void errorsReportAccurateSpan() {
         QasmLexerException unexpected = assertThrows(
                 QasmLexerException.class,
-                () -> lexer.tokenize("OPENQASM 2.0;\r\n  @")
+                () -> lexer.tokenize("OPENQASM 2.0;\r\n  @").toList()
         );
         assertEquals(new SourceSpan(2, 3, 1), unexpected.getSpan());
         assertEquals(2, unexpected.getLine());
@@ -379,20 +379,20 @@ class QasmLexerTest {
 
         QasmLexerException singleEquals = assertThrows(
                 QasmLexerException.class,
-                () -> lexer.tokenize("if (c = 1)")
+                () -> lexer.tokenize("if (c = 1)").toList()
         );
         assertEquals(new SourceSpan(1, 7, 1), singleEquals.getSpan());
 
         QasmLexerException loneDot = assertThrows(
                 QasmLexerException.class,
-                () -> lexer.tokenize(" . ")
+                () -> lexer.tokenize(" . ").toList()
         );
         assertEquals(new SourceSpan(1, 2, 1), loneDot.getSpan());
 
         for (String badReal : List.of("1e", "1e+", "1.2E-")) {
             QasmLexerException ex = assertThrows(
                     QasmLexerException.class,
-                    () -> lexer.tokenize("x " + badReal)
+                    () -> lexer.tokenize("x " + badReal).toList()
             );
             assertEquals(new SourceSpan(1, 3, badReal.length()), ex.getSpan());
         }
@@ -400,26 +400,26 @@ class QasmLexerTest {
         for (String badInt : List.of("01", "00")) {
             QasmLexerException ex = assertThrows(
                     QasmLexerException.class,
-                    () -> lexer.tokenize("\n " + badInt)
+                    () -> lexer.tokenize("\n " + badInt).toList()
             );
             assertEquals(new SourceSpan(2, 2, badInt.length()), ex.getSpan());
         }
 
         QasmLexerException unterminatedEof = assertThrows(
                 QasmLexerException.class,
-                () -> lexer.tokenize("include \"abc")
+                () -> lexer.tokenize("include \"abc").toList()
         );
         assertEquals(new SourceSpan(1, 9, 4), unterminatedEof.getSpan());
 
         QasmLexerException unterminatedNewline = assertThrows(
                 QasmLexerException.class,
-                () -> lexer.tokenize("include \"abc\n\"")
+                () -> lexer.tokenize("include \"abc\n\"").toList()
         );
         assertEquals(new SourceSpan(1, 9, 4), unterminatedNewline.getSpan());
 
         QasmLexerException invalidEscape = assertThrows(
                 QasmLexerException.class,
-                () -> lexer.tokenize("\"ab\\q\"")
+                () -> lexer.tokenize("\"ab\\q\"").toList()
         );
         assertEquals(new SourceSpan(1, 4, 2), invalidEscape.getSpan());
     }

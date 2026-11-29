@@ -1,7 +1,136 @@
 package it.unito.qasm2c;
 
+import it.unito.qasm2c.lexer.QasmLexer;
+import it.unito.qasm2c.lexer.QasmLexerException;
+import it.unito.qasm2c.parser.Parser;
+import it.unito.qasm2c.parser.QasmParserException;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
+
 public class Main {
+    private enum Mode {
+        TRANSPILE,
+        LEX,
+        PARSE
+    }
+
     public static void main(String[] args) {
-        System.out.println("Hello and welcome!");
+        var exitCode = run(args, System.in, System.out, System.err);
+        if (exitCode != 0) {
+            System.exit(exitCode);
+        }
+    }
+
+    static int run(String[] args, InputStream in, PrintStream out, PrintStream err) {
+        var mode = Mode.TRANSPILE;
+        var inputPath = Optional.<Path>empty();
+        var inputSpecified = false;
+        var showHelp = false;
+
+        for (var arg : args) {
+            switch (arg) {
+                case "-h", "--help" -> showHelp = true;
+                case "--lex" -> {
+                    if (mode == Mode.PARSE) {
+                        err.println("Error: cannot combine --lex and --parse");
+                        printUsage(err);
+                        return 1;
+                    }
+                    mode = Mode.LEX;
+                }
+                case "--parse" -> {
+                    if (mode == Mode.LEX) {
+                        err.println("Error: cannot combine --lex and --parse");
+                        printUsage(err);
+                        return 1;
+                    }
+                    mode = Mode.PARSE;
+                }
+                case "-" -> {
+                    if (inputSpecified) {
+                        err.println("Error: multiple input files specified");
+                        printUsage(err);
+                        return 1;
+                    }
+                    inputSpecified = true;
+                }
+                default -> {
+                    if (arg.startsWith("-")) {
+                        err.println("Error: unknown option '" + arg + "'");
+                        printUsage(err);
+                        return 1;
+                    }
+                    if (inputSpecified) {
+                        err.println("Error: multiple input files specified");
+                        printUsage(err);
+                        return 1;
+                    }
+                    inputPath = Optional.of(Path.of(arg));
+                    inputSpecified = true;
+                }
+            }
+        }
+
+        if (showHelp) {
+            printUsage(out);
+            return 0;
+        }
+
+        if (mode == Mode.TRANSPILE) {
+            err.println("Error: transpiler is not implemented yet. Use --lex or --parse.");
+            printUsage(err);
+            return 1;
+        }
+
+        try {
+            if (inputPath.isPresent()) {
+                try (var reader = Files.newBufferedReader(inputPath.get(), StandardCharsets.UTF_8)) {
+                    process(mode, reader, out);
+                }
+            } else {
+                var reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+                process(mode, reader, out);
+            }
+            return 0;
+        } catch (QasmLexerException e) {
+            err.println("Lexer error: " + e.getMessage());
+            return 1;
+        } catch (QasmParserException e) {
+            err.println("Parser error: " + e.getMessage());
+            return 1;
+        } catch (IOException e) {
+            err.println("I/O error: " + e.getMessage());
+            return 1;
+        } catch (UncheckedIOException e) {
+            var message = e.getCause() != null ? e.getCause().getMessage() : e.getMessage();
+            err.println("I/O error: " + message);
+            return 1;
+        }
+    }
+
+    private static void process(Mode mode, BufferedReader reader, PrintStream out) {
+        var lexer = new QasmLexer();
+        switch (mode) {
+            case LEX -> lexer.tokenize(reader).forEach(out::println);
+            case PARSE -> out.println(new Parser().parse(lexer.tokenize(reader)));
+            case TRANSPILE -> throw new IllegalStateException("Transpiler is not implemented yet");
+        }
+    }
+
+    private static void printUsage(PrintStream stream) {
+        stream.println("Usage: qasm2c [--lex | --parse] [file]");
+        stream.println("  --lex       Print lexer token stream");
+        stream.println("  --parse     Print parsed AST");
+        stream.println("  -h, --help  Show this help message");
+        stream.println("  [file]      Input OpenQASM 2.0 file (reads from stdin if omitted or '-')");
     }
 }

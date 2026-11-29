@@ -5,7 +5,6 @@ import it.unito.qasm2c.source.SourceSpan;
 import java.io.BufferedReader;
 import java.io.Reader;
 import java.io.StringReader;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Spliterator;
@@ -14,9 +13,6 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
-/**
- * Lexical analyzer for OpenQASM 2.0 source code.
- */
 public class QasmLexer {
     private static final QasmTokenKind SEMICOLON = new QasmTokenKind.Semicolon();
     private static final QasmTokenKind COMMA = new QasmTokenKind.Comma();
@@ -51,9 +47,9 @@ public class QasmLexer {
     public QasmLexer() {
     }
 
-    public List<QasmToken> tokenize(String input) {
+    public Stream<QasmToken> tokenize(String input) {
         Objects.requireNonNull(input, "input must not be null");
-        return tokenize(new BufferedReader(new StringReader(input))).toList();
+        return tokenize(new BufferedReader(new StringReader(input)));
     }
 
     public Stream<QasmToken> tokenize(Reader input) {

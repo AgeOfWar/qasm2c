@@ -5,6 +5,12 @@ plugins {
     id("application")
 }
 
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
 group = "it.codeduel"
 version = "1.0-SNAPSHOT"
 
