@@ -18,8 +18,8 @@ public class QasmParserException extends RuntimeException {
         this(message, Objects.requireNonNull(token, "token must not be null").span());
     }
 
-    public QasmParserException(String message, int line, int column) {
-        this(message, new SourceSpan(line, column, 1));
+    public QasmParserException(String message, int line, int column, int offset) {
+        this(message, new SourceSpan(line, column, offset, 1));
     }
 
     public SourceSpan getSpan() {

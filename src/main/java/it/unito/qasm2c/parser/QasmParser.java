@@ -2,28 +2,28 @@ package it.unito.qasm2c.parser;
 
 import it.unito.qasm2c.lexer.QasmToken;
 import it.unito.qasm2c.lexer.QasmTokenKind;
+import it.unito.qasm2c.parser.QasmAst.Argument;
 import it.unito.qasm2c.parser.QasmAst.Barrier;
 import it.unito.qasm2c.parser.QasmAst.BinaryOperation;
 import it.unito.qasm2c.parser.QasmAst.CregDeclaration;
 import it.unito.qasm2c.parser.QasmAst.CxOperation;
+import it.unito.qasm2c.parser.QasmAst.Expression;
 import it.unito.qasm2c.parser.QasmAst.GateCall;
 import it.unito.qasm2c.parser.QasmAst.GateDeclaration;
+import it.unito.qasm2c.parser.QasmAst.GateOperation;
 import it.unito.qasm2c.parser.QasmAst.IfStatement;
 import it.unito.qasm2c.parser.QasmAst.Include;
 import it.unito.qasm2c.parser.QasmAst.MathFunction;
 import it.unito.qasm2c.parser.QasmAst.Measure;
 import it.unito.qasm2c.parser.QasmAst.OpaqueDeclaration;
-import it.unito.qasm2c.parser.QasmAst.QasmArgument;
-import it.unito.qasm2c.parser.QasmAst.QasmExpression;
-import it.unito.qasm2c.parser.QasmAst.QasmGateOperation;
-import it.unito.qasm2c.parser.QasmAst.QasmProgram;
-import it.unito.qasm2c.parser.QasmAst.QasmQuantumOperation;
-import it.unito.qasm2c.parser.QasmAst.QasmStatement;
-import it.unito.qasm2c.parser.QasmAst.QasmUnitaryOperation;
+import it.unito.qasm2c.parser.QasmAst.Program;
 import it.unito.qasm2c.parser.QasmAst.QregDeclaration;
+import it.unito.qasm2c.parser.QasmAst.QuantumOperation;
 import it.unito.qasm2c.parser.QasmAst.Reset;
+import it.unito.qasm2c.parser.QasmAst.Statement;
 import it.unito.qasm2c.parser.QasmAst.UOperation;
 import it.unito.qasm2c.parser.QasmAst.UnaryOperation;
+import it.unito.qasm2c.parser.QasmAst.UnitaryOperation;
 import it.unito.qasm2c.source.SourceSpan;
 
 import java.math.BigInteger;
@@ -33,11 +33,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 
-public class Parser {
-    public Parser() {
+public class QasmParser {
+    public QasmParser() {
     }
 
-    public QasmProgram parse(Stream<QasmToken> tokens) {
+    public Program parse(Stream<QasmToken> tokens) {
         Objects.requireNonNull(tokens, "tokens must not be null");
         return TokenParser.init(tokens.iterator()).parseProgram();
     }
@@ -56,21 +56,22 @@ public class Parser {
             this.tokens = tokens;
         }
 
-        private QasmProgram parseProgram() {
+        private Program parseProgram() {
             if (current == null) throw new IllegalStateException("TokenParser not initialized");
-            expect(QasmTokenKind.OpenQasm.class, "'OPENQASM'");
+            var openQasmToken = expect(QasmTokenKind.OpenQasm.class, "'OPENQASM'");
             var versionToken = expect(QasmTokenKind.RealLiteral.class, "OpenQASM version");
             var version = ((QasmTokenKind.RealLiteral) versionToken.kind()).value();
-            expect(QasmTokenKind.Semicolon.class, "';'");
+            var headerSemicolon = expect(QasmTokenKind.Semicolon.class, "';'");
 
-            var statements = new ArrayList<QasmStatement>();
+            var statements = new ArrayList<Statement>();
             while (!(current.kind() instanceof QasmTokenKind.Eof)) {
                 statements.add(parseStatement());
             }
-            return new QasmProgram(version, List.copyOf(statements));
+            var endSpan = statements.isEmpty() ? headerSemicolon.span() : statements.getLast().span();
+            return new Program(version, List.copyOf(statements), openQasmToken.span().merge(endSpan));
         }
 
-        private QasmStatement parseStatement() {
+        private Statement parseStatement() {
             return switch (current.kind()) {
                 case QasmTokenKind.Include _ -> parseInclude();
                 case QasmTokenKind.Qreg _ -> parseQregDeclaration();
@@ -87,74 +88,75 @@ public class Parser {
         }
 
         private Include parseInclude() {
-            expect(QasmTokenKind.Include.class, "'include'");
+            var includeToken = expect(QasmTokenKind.Include.class, "'include'");
             var pathToken = expect(QasmTokenKind.StringLiteral.class, "include path string");
             var path = ((QasmTokenKind.StringLiteral) pathToken.kind()).value();
-            expect(QasmTokenKind.Semicolon.class, "';'");
-            return new Include(path);
+            var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+            return new Include(path, includeToken.span().merge(semicolon.span()));
         }
 
         private QregDeclaration parseQregDeclaration() {
-            expect(QasmTokenKind.Qreg.class, "'qreg'");
+            var qregToken = expect(QasmTokenKind.Qreg.class, "'qreg'");
             var name = expectIdentifier("qreg name");
             var size = parseRegisterSize();
-            return new QregDeclaration(name, size);
+            var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+            return new QregDeclaration(name, size, qregToken.span().merge(semicolon.span()));
         }
 
         private CregDeclaration parseCregDeclaration() {
-            expect(QasmTokenKind.Creg.class, "'creg'");
+            var cregToken = expect(QasmTokenKind.Creg.class, "'creg'");
             var name = expectIdentifier("creg name");
             var size = parseRegisterSize();
-            return new CregDeclaration(name, size);
+            var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+            return new CregDeclaration(name, size, cregToken.span().merge(semicolon.span()));
         }
 
         private int parseRegisterSize() {
             expect(QasmTokenKind.LBracket.class, "'['");
             var size = expectInt("register size");
             expect(QasmTokenKind.RBracket.class, "']'");
-            expect(QasmTokenKind.Semicolon.class, "';'");
             return size;
         }
 
         private GateDeclaration parseGateDeclaration() {
-            expect(QasmTokenKind.Gate.class, "'gate'");
+            var gateToken = expect(QasmTokenKind.Gate.class, "'gate'");
             var name = expectIdentifier("gate name");
             var params = parseOptionalParamNames();
             var qubits = parseIdentifierList();
             expect(QasmTokenKind.LBrace.class, "'{'");
 
-            var body = new ArrayList<QasmGateOperation>();
+            var body = new ArrayList<GateOperation>();
             while (!(current.kind() instanceof QasmTokenKind.RBrace)) {
                 if (current.kind() instanceof QasmTokenKind.Eof) {
                     throw new QasmParserException("Expected '}' to close gate declaration", current);
                 }
                 body.add(parseGateOperation());
             }
-            expect(QasmTokenKind.RBrace.class, "'}'");
-            return new GateDeclaration(name, params, qubits, List.copyOf(body));
+            var rbraceToken = expect(QasmTokenKind.RBrace.class, "'}'");
+            return new GateDeclaration(name, params, qubits, List.copyOf(body), gateToken.span().merge(rbraceToken.span()));
         }
 
         private OpaqueDeclaration parseOpaqueDeclaration() {
-            expect(QasmTokenKind.Opaque.class, "'opaque'");
+            var opaqueToken = expect(QasmTokenKind.Opaque.class, "'opaque'");
             var name = expectIdentifier("opaque gate name");
             var params = parseOptionalParamNames();
             var qubits = parseIdentifierList();
-            expect(QasmTokenKind.Semicolon.class, "';'");
-            return new OpaqueDeclaration(name, params, qubits);
+            var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+            return new OpaqueDeclaration(name, params, qubits, opaqueToken.span().merge(semicolon.span()));
         }
 
         private IfStatement parseIfStatement() {
-            expect(QasmTokenKind.If.class, "'if'");
+            var ifToken = expect(QasmTokenKind.If.class, "'if'");
             expect(QasmTokenKind.LParen.class, "'('");
             var cregName = expectIdentifier("classical register name");
             expect(QasmTokenKind.EqualEqual.class, "'=='");
             var value = expectBigInteger("integer value");
             expect(QasmTokenKind.RParen.class, "')'");
             var operation = parseQuantumOperation();
-            return new IfStatement(cregName, value, operation);
+            return new IfStatement(cregName, value, operation, ifToken.span().merge(operation.span()));
         }
 
-        private QasmQuantumOperation parseQuantumOperation() {
+        private QuantumOperation parseQuantumOperation() {
             return switch (current.kind()) {
                 case QasmTokenKind.Measure _ -> parseMeasure();
                 case QasmTokenKind.Reset _ -> parseReset();
@@ -163,7 +165,7 @@ public class Parser {
             };
         }
 
-        private QasmGateOperation parseGateOperation() {
+        private GateOperation parseGateOperation() {
             return switch (current.kind()) {
                 case QasmTokenKind.Barrier _ -> parseBarrier(false);
                 case QasmTokenKind.Identifier _ -> parseUnitaryOperation(false);
@@ -172,30 +174,31 @@ public class Parser {
         }
 
         private Barrier parseBarrier(boolean allowIndexed) {
-            expect(QasmTokenKind.Barrier.class, "'barrier'");
+            var barrierToken = expect(QasmTokenKind.Barrier.class, "'barrier'");
             var arguments = parseArgumentList(allowIndexed);
-            expect(QasmTokenKind.Semicolon.class, "';'");
-            return new Barrier(arguments);
+            var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+            return new Barrier(arguments, barrierToken.span().merge(semicolon.span()));
         }
 
         private Measure parseMeasure() {
-            expect(QasmTokenKind.Measure.class, "'measure'");
+            var measureToken = expect(QasmTokenKind.Measure.class, "'measure'");
             var source = parseArgument(true);
             expect(QasmTokenKind.Arrow.class, "'->'");
             var target = parseArgument(true);
-            expect(QasmTokenKind.Semicolon.class, "';'");
-            return new Measure(source, target);
+            var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+            return new Measure(source, target, measureToken.span().merge(semicolon.span()));
         }
 
         private Reset parseReset() {
-            expect(QasmTokenKind.Reset.class, "'reset'");
+            var resetToken = expect(QasmTokenKind.Reset.class, "'reset'");
             var target = parseArgument(true);
-            expect(QasmTokenKind.Semicolon.class, "';'");
-            return new Reset(target);
+            var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+            return new Reset(target, resetToken.span().merge(semicolon.span()));
         }
 
-        private QasmUnitaryOperation parseUnitaryOperation(boolean allowIndexed) {
-            var name = expectIdentifier("gate name");
+        private UnitaryOperation parseUnitaryOperation(boolean allowIndexed) {
+            var nameToken = expect(QasmTokenKind.Identifier.class, "gate name");
+            var name = ((QasmTokenKind.Identifier) nameToken.kind()).name();
 
             if (name.equals("U")) {
                 expect(QasmTokenKind.LParen.class, "'('");
@@ -206,22 +209,22 @@ public class Parser {
                 var lambda = parseExpression();
                 expect(QasmTokenKind.RParen.class, "')'");
                 var target = parseArgument(allowIndexed);
-                expect(QasmTokenKind.Semicolon.class, "';'");
-                return new UOperation(theta, phi, lambda, target);
+                var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+                return new UOperation(theta, phi, lambda, target, nameToken.span().merge(semicolon.span()));
             }
 
             if (name.equals("CX")) {
                 var control = parseArgument(allowIndexed);
                 expect(QasmTokenKind.Comma.class, "','");
                 var target = parseArgument(allowIndexed);
-                expect(QasmTokenKind.Semicolon.class, "';'");
-                return new CxOperation(control, target);
+                var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+                return new CxOperation(control, target, nameToken.span().merge(semicolon.span()));
             }
 
             var params = parseOptionalExpressionArgs();
             var arguments = parseArgumentList(allowIndexed);
-            expect(QasmTokenKind.Semicolon.class, "';'");
-            return new GateCall(name, params, arguments);
+            var semicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+            return new GateCall(name, params, arguments, nameToken.span().merge(semicolon.span()));
         }
 
         private List<String> parseOptionalParamNames() {
@@ -245,14 +248,14 @@ public class Parser {
             return List.copyOf(ids);
         }
 
-        private List<QasmExpression> parseOptionalExpressionArgs() {
+        private List<Expression> parseOptionalExpressionArgs() {
             if (!match(QasmTokenKind.LParen.class)) {
                 return List.of();
             }
             if (match(QasmTokenKind.RParen.class)) {
                 return List.of();
             }
-            var exprs = new ArrayList<QasmExpression>();
+            var exprs = new ArrayList<Expression>();
             exprs.add(parseExpression());
             while (match(QasmTokenKind.Comma.class)) {
                 exprs.add(parseExpression());
@@ -261,18 +264,19 @@ public class Parser {
             return List.copyOf(exprs);
         }
 
-        private QasmArgument parseArgument(boolean allowIndexed) {
-            var name = expectIdentifier("register or qubit identifier");
+        private Argument parseArgument(boolean allowIndexed) {
+            var nameToken = expect(QasmTokenKind.Identifier.class, "register or qubit identifier");
+            var name = ((QasmTokenKind.Identifier) nameToken.kind()).name();
             if (allowIndexed && match(QasmTokenKind.LBracket.class)) {
                 var index = expectInt("index");
-                expect(QasmTokenKind.RBracket.class, "']'");
-                return new QasmArgument.Indexed(name, index);
+                var rbracketToken = expect(QasmTokenKind.RBracket.class, "']'");
+                return new Argument.Indexed(name, index, nameToken.span().merge(rbracketToken.span()));
             }
-            return new QasmArgument.Register(name);
+            return new Argument.Register(name, nameToken.span());
         }
 
-        private List<QasmArgument> parseArgumentList(boolean allowIndexed) {
-            var args = new ArrayList<QasmArgument>();
+        private List<Argument> parseArgumentList(boolean allowIndexed) {
+            var args = new ArrayList<Argument>();
             args.add(parseArgument(allowIndexed));
             while (match(QasmTokenKind.Comma.class)) {
                 args.add(parseArgument(allowIndexed));
@@ -280,75 +284,85 @@ public class Parser {
             return List.copyOf(args);
         }
 
-        private QasmExpression parseExpression() {
+        private Expression parseExpression() {
             return parseAdditive();
         }
 
-        private QasmExpression parseAdditive() {
+        private Expression parseAdditive() {
             var expr = parseMultiplicative();
             while (true) {
                 if (match(QasmTokenKind.Plus.class)) {
-                    expr = new QasmExpression.Binary(BinaryOperation.ADD, expr, parseMultiplicative());
+                    var right = parseMultiplicative();
+                    expr = new Expression.Binary(BinaryOperation.ADD, expr, right, expr.span().merge(right.span()));
                 } else if (match(QasmTokenKind.Minus.class)) {
-                    expr = new QasmExpression.Binary(BinaryOperation.SUB, expr, parseMultiplicative());
+                    var right = parseMultiplicative();
+                    expr = new Expression.Binary(BinaryOperation.SUB, expr, right, expr.span().merge(right.span()));
                 } else {
                     return expr;
                 }
             }
         }
 
-        private QasmExpression parseMultiplicative() {
+        private Expression parseMultiplicative() {
             var expr = parseUnary();
             while (true) {
                 if (match(QasmTokenKind.Star.class)) {
-                    expr = new QasmExpression.Binary(BinaryOperation.MUL, expr, parseUnary());
+                    var right = parseUnary();
+                    expr = new Expression.Binary(BinaryOperation.MUL, expr, right, expr.span().merge(right.span()));
                 } else if (match(QasmTokenKind.Slash.class)) {
-                    expr = new QasmExpression.Binary(BinaryOperation.DIV, expr, parseUnary());
+                    var right = parseUnary();
+                    expr = new Expression.Binary(BinaryOperation.DIV, expr, right, expr.span().merge(right.span()));
                 } else {
                     return expr;
                 }
             }
         }
 
-        private QasmExpression parseUnary() {
-            if (match(QasmTokenKind.Minus.class)) {
-                return new QasmExpression.Unary(UnaryOperation.NEGATE, parseUnary());
+        private Expression parseUnary() {
+            if (current.kind() instanceof QasmTokenKind.Minus) {
+                var minusSpan = current.span();
+                advance();
+                var operand = parseUnary();
+                return new Expression.Unary(UnaryOperation.NEGATE, operand, minusSpan.merge(operand.span()));
             }
             return parsePower();
         }
 
-        private QasmExpression parsePower() {
+        private Expression parsePower() {
             var base = parsePrimary();
             if (match(QasmTokenKind.Caret.class)) {
-                return new QasmExpression.Binary(BinaryOperation.POW, base, parseUnary());
+                var exponent = parseUnary();
+                return new Expression.Binary(BinaryOperation.POW, base, exponent, base.span().merge(exponent.span()));
             }
             return base;
         }
 
-        private QasmExpression parsePrimary() {
+        private Expression parsePrimary() {
             return switch (current.kind()) {
                 case QasmTokenKind.RealLiteral(var value) -> {
                     var token = current;
                     advance();
-                    yield new QasmExpression.RealLiteral(parseDouble(value, token));
+                    yield new Expression.RealLiteral(parseDouble(value, token), token.span());
                 }
                 case QasmTokenKind.IntLiteral(var value) -> {
+                    var token = current;
                     advance();
-                    yield new QasmExpression.IntLiteral(new BigInteger(value));
+                    yield new Expression.IntLiteral(new BigInteger(value), token.span());
                 }
                 case QasmTokenKind.Identifier(var name) -> {
+                    var token = current;
                     advance();
                     if (name.equals("pi")) {
-                        yield new QasmExpression.Pi();
+                        yield new Expression.Pi(token.span());
                     }
                     var mathFn = MathFunction.fromName(name);
                     if (mathFn.isPresent()) {
                         expect(QasmTokenKind.LParen.class, "'('");
                         var arg = parseExpression();
-                        expect(QasmTokenKind.RParen.class, "')'");
-                        yield new QasmExpression.FunctionCall(mathFn.get(), arg);
+                        var rparen = expect(QasmTokenKind.RParen.class, "')'");
+                        yield new Expression.FunctionCall(mathFn.get(), arg, token.span().merge(rparen.span()));
                     }
-                    yield new QasmExpression.Identifier(name);
+                    yield new Expression.Identifier(name, token.span());
                 }
                 case QasmTokenKind.LParen _ -> {
                     advance();
@@ -362,7 +376,7 @@ public class Parser {
 
         private void advance() {
             if (current == null) {
-                current = nextOrSyntheticEof(new SourceSpan(1, 1, 0));
+                current = nextOrSyntheticEof(new SourceSpan(1, 1, 0, 0));
                 return;
             }
             if (current.kind() instanceof QasmTokenKind.Eof) {

@@ -22,7 +22,7 @@ class QasmLexerTest {
 
     @Test
     void emptyAndWhitespaceOnlyInputsProduceOnlyEof() {
-        assertEquals(List.of(new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(1, 1, 0))), lexer.tokenize("").toList());
+        assertEquals(List.of(new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(1, 1, 0, 0))), lexer.tokenize("").toList());
         assertEquals(List.of(new QasmTokenKind.Eof()), kinds("   \t\r\n  \n "));
         assertEquals(List.of(new QasmTokenKind.Eof()), kinds("// only a comment\n  // another comment"));
     }
@@ -167,19 +167,19 @@ class QasmLexerTest {
                         new QasmToken(
                                 new QasmTokenKind.StringLiteral("qelib1.inc"),
                                 "\"qelib1.inc\"",
-                                new SourceSpan(1, 1, 12)
+                                new SourceSpan(1, 1, 0, 12)
                         ),
                         new QasmToken(
                                 new QasmTokenKind.StringLiteral(""),
                                 "\"\"",
-                                new SourceSpan(1, 14, 2)
+                                new SourceSpan(1, 14, 13, 2)
                         ),
                         new QasmToken(
                                 new QasmTokenKind.StringLiteral("a\"b\\c\nd\te\rf"),
                                 "\"a\\\"b\\\\c\\nd\\te\\rf\"",
-                                new SourceSpan(1, 17, 18)
+                                new SourceSpan(1, 17, 16, 18)
                         ),
-                        new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(1, 35, 0))
+                        new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(1, 35, 34, 0))
                 ),
                 lexer.tokenize(source).toList()
         );
@@ -191,30 +191,34 @@ class QasmLexerTest {
                 + "// comment\n"
                 + "  if (c == 1) measure q->c / 2 - 1;";
 
+        var tokens = lexer.tokenize(source).toList();
         assertEquals(
                 List.of(
-                        new QasmToken(new QasmTokenKind.OpenQasm(), "OPENQASM", new SourceSpan(1, 1, 8)),
-                        new QasmToken(new QasmTokenKind.RealLiteral("2.0"), "2.0", new SourceSpan(1, 10, 3)),
-                        new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(1, 13, 1)),
-                        new QasmToken(new QasmTokenKind.If(), "if", new SourceSpan(3, 3, 2)),
-                        new QasmToken(new QasmTokenKind.LParen(), "(", new SourceSpan(3, 6, 1)),
-                        new QasmToken(new QasmTokenKind.Identifier("c"), "c", new SourceSpan(3, 7, 1)),
-                        new QasmToken(new QasmTokenKind.EqualEqual(), "==", new SourceSpan(3, 9, 2)),
-                        new QasmToken(new QasmTokenKind.IntLiteral("1"), "1", new SourceSpan(3, 12, 1)),
-                        new QasmToken(new QasmTokenKind.RParen(), ")", new SourceSpan(3, 13, 1)),
-                        new QasmToken(new QasmTokenKind.Measure(), "measure", new SourceSpan(3, 15, 7)),
-                        new QasmToken(new QasmTokenKind.Identifier("q"), "q", new SourceSpan(3, 23, 1)),
-                        new QasmToken(new QasmTokenKind.Arrow(), "->", new SourceSpan(3, 24, 2)),
-                        new QasmToken(new QasmTokenKind.Identifier("c"), "c", new SourceSpan(3, 26, 1)),
-                        new QasmToken(new QasmTokenKind.Slash(), "/", new SourceSpan(3, 28, 1)),
-                        new QasmToken(new QasmTokenKind.IntLiteral("2"), "2", new SourceSpan(3, 30, 1)),
-                        new QasmToken(new QasmTokenKind.Minus(), "-", new SourceSpan(3, 32, 1)),
-                        new QasmToken(new QasmTokenKind.IntLiteral("1"), "1", new SourceSpan(3, 34, 1)),
-                        new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(3, 35, 1)),
-                        new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(3, 36, 0))
+                        new QasmToken(new QasmTokenKind.OpenQasm(), "OPENQASM", new SourceSpan(1, 1, 0, 8)),
+                        new QasmToken(new QasmTokenKind.RealLiteral("2.0"), "2.0", new SourceSpan(1, 10, 9, 3)),
+                        new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(1, 13, 12, 1)),
+                        new QasmToken(new QasmTokenKind.If(), "if", new SourceSpan(3, 3, 28, 2)),
+                        new QasmToken(new QasmTokenKind.LParen(), "(", new SourceSpan(3, 6, 31, 1)),
+                        new QasmToken(new QasmTokenKind.Identifier("c"), "c", new SourceSpan(3, 7, 32, 1)),
+                        new QasmToken(new QasmTokenKind.EqualEqual(), "==", new SourceSpan(3, 9, 34, 2)),
+                        new QasmToken(new QasmTokenKind.IntLiteral("1"), "1", new SourceSpan(3, 12, 37, 1)),
+                        new QasmToken(new QasmTokenKind.RParen(), ")", new SourceSpan(3, 13, 38, 1)),
+                        new QasmToken(new QasmTokenKind.Measure(), "measure", new SourceSpan(3, 15, 40, 7)),
+                        new QasmToken(new QasmTokenKind.Identifier("q"), "q", new SourceSpan(3, 23, 48, 1)),
+                        new QasmToken(new QasmTokenKind.Arrow(), "->", new SourceSpan(3, 24, 49, 2)),
+                        new QasmToken(new QasmTokenKind.Identifier("c"), "c", new SourceSpan(3, 26, 51, 1)),
+                        new QasmToken(new QasmTokenKind.Slash(), "/", new SourceSpan(3, 28, 53, 1)),
+                        new QasmToken(new QasmTokenKind.IntLiteral("2"), "2", new SourceSpan(3, 30, 55, 1)),
+                        new QasmToken(new QasmTokenKind.Minus(), "-", new SourceSpan(3, 32, 57, 1)),
+                        new QasmToken(new QasmTokenKind.IntLiteral("1"), "1", new SourceSpan(3, 34, 59, 1)),
+                        new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(3, 35, 60, 1)),
+                        new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(3, 36, 61, 0))
                 ),
-                lexer.tokenize(source).toList()
+                tokens
         );
+        for (var token : tokens) {
+            assertEquals(token.lexeme(), source.substring(token.span().offset(), token.span().endOffset()));
+        }
     }
 
     @Test
@@ -353,9 +357,9 @@ class QasmLexerTest {
                 .toList();
         assertEquals(
                 List.of(
-                        new QasmToken(new QasmTokenKind.OpenQasm(), "OPENQASM", new SourceSpan(1, 1, 8)),
-                        new QasmToken(new QasmTokenKind.RealLiteral("2.0"), "2.0", new SourceSpan(1, 10, 3)),
-                        new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(1, 13, 1))
+                        new QasmToken(new QasmTokenKind.OpenQasm(), "OPENQASM", new SourceSpan(1, 1, 0, 8)),
+                        new QasmToken(new QasmTokenKind.RealLiteral("2.0"), "2.0", new SourceSpan(1, 10, 9, 3)),
+                        new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(1, 13, 12, 1))
                 ),
                 prefix
         );
@@ -373,7 +377,7 @@ class QasmLexerTest {
                 QasmLexerException.class,
                 () -> lexer.tokenize("OPENQASM 2.0;\r\n  @").toList()
         );
-        assertEquals(new SourceSpan(2, 3, 1), unexpected.getSpan());
+        assertEquals(new SourceSpan(2, 3, 17, 1), unexpected.getSpan());
         assertEquals(2, unexpected.getLine());
         assertEquals(3, unexpected.getColumn());
 
@@ -381,20 +385,20 @@ class QasmLexerTest {
                 QasmLexerException.class,
                 () -> lexer.tokenize("if (c = 1)").toList()
         );
-        assertEquals(new SourceSpan(1, 7, 1), singleEquals.getSpan());
+        assertEquals(new SourceSpan(1, 7, 6, 1), singleEquals.getSpan());
 
         QasmLexerException loneDot = assertThrows(
                 QasmLexerException.class,
                 () -> lexer.tokenize(" . ").toList()
         );
-        assertEquals(new SourceSpan(1, 2, 1), loneDot.getSpan());
+        assertEquals(new SourceSpan(1, 2, 1, 1), loneDot.getSpan());
 
         for (String badReal : List.of("1e", "1e+", "1.2E-")) {
             QasmLexerException ex = assertThrows(
                     QasmLexerException.class,
                     () -> lexer.tokenize("x " + badReal).toList()
             );
-            assertEquals(new SourceSpan(1, 3, badReal.length()), ex.getSpan());
+            assertEquals(new SourceSpan(1, 3, 2, badReal.length()), ex.getSpan());
         }
 
         for (String badInt : List.of("01", "00")) {
@@ -402,33 +406,40 @@ class QasmLexerTest {
                     QasmLexerException.class,
                     () -> lexer.tokenize("\n " + badInt).toList()
             );
-            assertEquals(new SourceSpan(2, 2, badInt.length()), ex.getSpan());
+            assertEquals(new SourceSpan(2, 2, 2, badInt.length()), ex.getSpan());
         }
 
         QasmLexerException unterminatedEof = assertThrows(
                 QasmLexerException.class,
                 () -> lexer.tokenize("include \"abc").toList()
         );
-        assertEquals(new SourceSpan(1, 9, 4), unterminatedEof.getSpan());
+        assertEquals(new SourceSpan(1, 9, 8, 4), unterminatedEof.getSpan());
 
         QasmLexerException unterminatedNewline = assertThrows(
                 QasmLexerException.class,
                 () -> lexer.tokenize("include \"abc\n\"").toList()
         );
-        assertEquals(new SourceSpan(1, 9, 4), unterminatedNewline.getSpan());
+        assertEquals(new SourceSpan(1, 9, 8, 4), unterminatedNewline.getSpan());
 
         QasmLexerException invalidEscape = assertThrows(
                 QasmLexerException.class,
                 () -> lexer.tokenize("\"ab\\q\"").toList()
         );
-        assertEquals(new SourceSpan(1, 4, 2), invalidEscape.getSpan());
+        assertEquals(new SourceSpan(1, 4, 3, 2), invalidEscape.getSpan());
     }
 
     @Test
     void sourceSpanValidatesBounds() {
-        assertThrows(IllegalArgumentException.class, () -> new SourceSpan(0, 1, 1));
-        assertThrows(IllegalArgumentException.class, () -> new SourceSpan(1, 0, 1));
-        assertThrows(IllegalArgumentException.class, () -> new SourceSpan(1, 1, -1));
+        assertThrows(IllegalArgumentException.class, () -> new SourceSpan(0, 1, 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new SourceSpan(1, 0, 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new SourceSpan(1, 1, -1, 1));
+        assertThrows(IllegalArgumentException.class, () -> new SourceSpan(1, 1, 0, -1));
+
+        var start = new SourceSpan(1, 3, 2, 2);
+        var end = new SourceSpan(2, 5, 10, 3);
+        assertEquals(4, start.endOffset());
+        assertEquals(new SourceSpan(1, 3, 2, 11), start.merge(end));
+        assertThrows(IllegalArgumentException.class, () -> end.merge(start));
     }
 
     @Test

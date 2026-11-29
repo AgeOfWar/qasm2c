@@ -64,6 +64,7 @@ public class QasmLexer {
         private int current = -2;
         private int column = 0;
         private int line = 1;
+        private int offset = -1;
 
         public static LexerIterator init(Reader reader) {
             LexerIterator iterator = new LexerIterator(reader);
@@ -92,14 +93,15 @@ public class QasmLexer {
                 skipWhitespace();
 
                 if (current == '/') {
-                    int startLine = line;
-                    int startColumn = column;
+                    var startLine = line;
+                    var startColumn = column;
+                    var startOffset = offset;
                     advance();
                     if (current == '/') {
                         skipLineComment();
                         continue;
                     }
-                    return new QasmToken(SLASH, "/", new SourceSpan(startLine, startColumn, 1));
+                    return new QasmToken(SLASH, "/", new SourceSpan(startLine, startColumn, startOffset, 1));
                 }
 
                 return switch (current) {
@@ -122,7 +124,7 @@ public class QasmLexer {
                     default -> {
                         if (isDigit(current)) yield nextNumberToken();
                         if (isIdentifierStart(current)) yield nextIdentifierOrKeywordToken();
-                        throw new QasmLexerException("Unexpected character '" + (char) current + "'", line, column);
+                        throw new QasmLexerException("Unexpected character '" + (char) current + "'", line, column, offset);
                     }
                 };
             }
@@ -141,63 +143,68 @@ public class QasmLexer {
         }
 
         private QasmToken nextSingleCharToken(QasmTokenKind kind, String lexeme) {
-            int startLine = line;
-            int startColumn = column;
+            var startLine = line;
+            var startColumn = column;
+            var startOffset = offset;
             advance();
-            return new QasmToken(kind, lexeme, new SourceSpan(startLine, startColumn, 1));
+            return new QasmToken(kind, lexeme, new SourceSpan(startLine, startColumn, startOffset, 1));
         }
 
         private QasmToken nextMinusOrArrowToken() {
-            int startLine = line;
-            int startColumn = column;
+            var startLine = line;
+            var startColumn = column;
+            var startOffset = offset;
             expect('-');
             advance();
             if (current == '>') {
                 advance();
-                return new QasmToken(ARROW, "->", new SourceSpan(startLine, startColumn, 2));
+                return new QasmToken(ARROW, "->", new SourceSpan(startLine, startColumn, startOffset, 2));
             }
-            return new QasmToken(MINUS, "-", new SourceSpan(startLine, startColumn, 1));
+            return new QasmToken(MINUS, "-", new SourceSpan(startLine, startColumn, startOffset, 1));
         }
 
         private QasmToken nextEqualEqualToken() {
-            int startLine = line;
-            int startColumn = column;
+            var startLine = line;
+            var startColumn = column;
+            var startOffset = offset;
             expect('=');
             advance();
             if (current != '=') {
-                throw new QasmLexerException("Unexpected character '='", new SourceSpan(startLine, startColumn, 1));
+                throw new QasmLexerException("Unexpected character '='", new SourceSpan(startLine, startColumn, startOffset, 1));
             }
             advance();
-            return new QasmToken(EQUAL_EQUAL, "==", new SourceSpan(startLine, startColumn, 2));
+            return new QasmToken(EQUAL_EQUAL, "==", new SourceSpan(startLine, startColumn, startOffset, 2));
         }
 
         private QasmToken nextIdentifierOrKeywordToken() {
-            int startLine = line;
-            int startColumn = column;
-            StringBuilder sb = new StringBuilder();
+            var startLine = line;
+            var startColumn = column;
+            var startOffset = offset;
+            var sb = new StringBuilder();
             while (isIdentifierPart(current)) {
                 sb.append((char) current);
                 advance();
             }
-            String lexeme = sb.toString();
-            QasmTokenKind kind = KEYWORDS.get(lexeme);
+            var lexeme = sb.toString();
+            var kind = KEYWORDS.get(lexeme);
             if (kind == null) {
                 kind = new QasmTokenKind.Identifier(lexeme);
             }
-            return new QasmToken(kind, lexeme, new SourceSpan(startLine, startColumn, lexeme.length()));
+            return new QasmToken(kind, lexeme, new SourceSpan(startLine, startColumn, startOffset, lexeme.length()));
         }
 
         private QasmToken nextNumberToken() {
-            int startLine = line;
-            int startColumn = column;
-            StringBuilder sb = new StringBuilder();
-            boolean isReal = false;
+            var startLine = line;
+            var startColumn = column;
+            var startOffset = offset;
+            var sb = new StringBuilder();
+            var isReal = false;
 
             if (current == '.') {
                 sb.append('.');
                 advance();
                 if (!isDigit(current)) {
-                    throw new QasmLexerException("Unexpected character '.'", new SourceSpan(startLine, startColumn, 1));
+                    throw new QasmLexerException("Unexpected character '.'", new SourceSpan(startLine, startColumn, startOffset, 1));
                 }
                 isReal = true;
                 while (isDigit(current)) {
@@ -229,7 +236,7 @@ public class QasmLexer {
                     advance();
                 }
                 if (!isDigit(current)) {
-                    throw new QasmLexerException("Invalid exponent in real literal '" + sb + "'", new SourceSpan(startLine, startColumn, sb.length()));
+                    throw new QasmLexerException("Invalid exponent in real literal '" + sb + "'", new SourceSpan(startLine, startColumn, startOffset, sb.length()));
                 }
                 while (isDigit(current)) {
                     sb.append((char) current);
@@ -237,8 +244,8 @@ public class QasmLexer {
                 }
             }
 
-            String lexeme = sb.toString();
-            SourceSpan span = new SourceSpan(startLine, startColumn, lexeme.length());
+            var lexeme = sb.toString();
+            var span = new SourceSpan(startLine, startColumn, startOffset, lexeme.length());
             if (isReal) {
                 return new QasmToken(new QasmTokenKind.RealLiteral(lexeme), lexeme, span);
             }
@@ -249,25 +256,27 @@ public class QasmLexer {
         }
 
         private QasmToken nextStringToken() {
-            int startLine = line;
-            int startColumn = column;
+            var startLine = line;
+            var startColumn = column;
+            var startOffset = offset;
             expect('"');
-            StringBuilder raw = new StringBuilder();
-            StringBuilder value = new StringBuilder();
+            var raw = new StringBuilder();
+            var value = new StringBuilder();
             raw.append('"');
             advance();
 
             while (current != '"') {
                 if (current == -1 || current == '\n' || current == '\r') {
-                    throw new QasmLexerException("Unterminated string literal", new SourceSpan(startLine, startColumn, raw.length()));
+                    throw new QasmLexerException("Unterminated string literal", new SourceSpan(startLine, startColumn, startOffset, raw.length()));
                 }
                 if (current == '\\') {
-                    int escapeLine = line;
-                    int escapeColumn = column;
+                    var escapeLine = line;
+                    var escapeColumn = column;
+                    var escapeOffset = offset;
                     raw.append('\\');
                     advance();
                     if (current == -1 || current == '\n' || current == '\r') {
-                        throw new QasmLexerException("Unterminated string literal", new SourceSpan(startLine, startColumn, raw.length()));
+                        throw new QasmLexerException("Unterminated string literal", new SourceSpan(startLine, startColumn, startOffset, raw.length()));
                     }
                     raw.append((char) current);
                     switch (current) {
@@ -278,7 +287,7 @@ public class QasmLexer {
                         case 'r' -> value.append('\r');
                         default -> throw new QasmLexerException(
                                 "Invalid escape sequence '\\" + (char) current + "'",
-                                new SourceSpan(escapeLine, escapeColumn, 2)
+                                new SourceSpan(escapeLine, escapeColumn, escapeOffset, 2)
                         );
                     }
                     advance();
@@ -294,7 +303,7 @@ public class QasmLexer {
             return new QasmToken(
                     new QasmTokenKind.StringLiteral(value.toString()),
                     raw.toString(),
-                    new SourceSpan(startLine, startColumn, raw.length())
+                    new SourceSpan(startLine, startColumn, startOffset, raw.length())
             );
         }
 
@@ -312,14 +321,15 @@ public class QasmLexer {
 
         public QasmToken nextEofToken() {
             expect(-1);
-            return new QasmToken(EOF, "", new SourceSpan(line, column, 0));
+            return new QasmToken(EOF, "", new SourceSpan(line, column, offset, 0));
         }
 
         private void advance() {
             if (current == -1) return;
-   
+
             var previous = current;
             current = Readers.read(reader);
+            offset++;
 
             switch (current) {
                 case '\n' -> {
@@ -339,7 +349,10 @@ public class QasmLexer {
             if (current != expected) {
                 var expectedChar = expected == -1 ? "EOF" : "'" + (char) expected + "'";
                 var foundChar = current == -1 ? "EOF" : "'" + (char) current + "'";
-                throw new QasmLexerException("Expected " + expectedChar + " but found " + foundChar, line, column);
+                throw new QasmLexerException(
+                        "Expected " + expectedChar + " but found " + foundChar,
+                        new SourceSpan(line, column, offset, current == -1 ? 0 : 1)
+                );
             }
         }
     }

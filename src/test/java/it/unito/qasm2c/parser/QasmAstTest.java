@@ -1,6 +1,7 @@
 package it.unito.qasm2c.parser;
 
 import it.unito.qasm2c.parser.QasmAst.*;
+import it.unito.qasm2c.source.SourceSpan;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigInteger;
@@ -8,40 +9,51 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class QasmAstTest {
-    private QasmProgram buildRepresentativeProgram() {
-        var halfPi = new QasmExpression.Binary(
+    private static final SourceSpan SPAN = new SourceSpan(1, 1, 0, 1);
+
+    private Program buildRepresentativeProgram() {
+        var halfPi = new Expression.Binary(
                 BinaryOperation.DIV,
-                new QasmExpression.Pi(),
-                new QasmExpression.IntLiteral(BigInteger.TWO)
+                new Expression.Pi(SPAN),
+                new Expression.IntLiteral(BigInteger.TWO, SPAN),
+                SPAN
         );
-        var angle = new QasmExpression.Binary(
+        var angle = new Expression.Binary(
                 BinaryOperation.ADD,
-                new QasmExpression.Unary(UnaryOperation.NEGATE, new QasmExpression.Identifier("theta")),
-                new QasmExpression.FunctionCall(MathFunction.SIN, new QasmExpression.RealLiteral(0.5))
+                new Expression.Unary(UnaryOperation.NEGATE, new Expression.Identifier("theta", SPAN), SPAN),
+                new Expression.FunctionCall(MathFunction.SIN, new Expression.RealLiteral(0.5, SPAN), SPAN),
+                SPAN
         );
-        var q0 = new QasmArgument.Indexed("q", 0);
-        var q1 = new QasmArgument.Indexed("q", 1);
-        var qReg = new QasmArgument.Register("q");
-        var cReg = new QasmArgument.Register("c");
+        var q0 = new Argument.Indexed("q", 0, SPAN);
+        var q1 = new Argument.Indexed("q", 1, SPAN);
+        var qReg = new Argument.Register("q", SPAN);
+        var cReg = new Argument.Register("c", SPAN);
 
-        var uOp = new UOperation(halfPi, new QasmExpression.IntLiteral(BigInteger.ZERO), new QasmExpression.Pi(), new QasmArgument.Register("a"));
-        var cxOp = new CxOperation(new QasmArgument.Register("a"), new QasmArgument.Register("b"));
-        var barrierOp = new Barrier(List.of(qReg));
-
-        var statements = List.<QasmStatement>of(
-                new Include("qelib1.inc"),
-                new QregDeclaration("q", 2),
-                new CregDeclaration("c", 2),
-                new OpaqueDeclaration("my_opaque", List.of("theta"), List.of("a")),
-                new GateDeclaration("bell", List.of("theta"), List.of("a", "b"), List.of(uOp, cxOp, barrierOp)),
-                new GateCall("bell", List.of(angle), List.of(q0, q1)),
-                new Measure(qReg, cReg),
-                new IfStatement("c", BigInteger.ONE, new Reset(q0)),
-                new Barrier(List.of(q0, q1))
+        var uOp = new UOperation(
+                halfPi,
+                new Expression.IntLiteral(BigInteger.ZERO, SPAN),
+                new Expression.Pi(SPAN),
+                new Argument.Register("a", SPAN),
+                SPAN
         );
-        return new QasmProgram("2.0", statements);
+        var cxOp = new CxOperation(new Argument.Register("a", SPAN), new Argument.Register("b", SPAN), SPAN);
+        var barrierOp = new Barrier(List.of(qReg), SPAN);
+
+        var statements = List.<Statement>of(
+                new Include("qelib1.inc", SPAN),
+                new QregDeclaration("q", 2, SPAN),
+                new CregDeclaration("c", 2, SPAN),
+                new OpaqueDeclaration("my_opaque", List.of("theta"), List.of("a"), SPAN),
+                new GateDeclaration("bell", List.of("theta"), List.of("a", "b"), List.of(uOp, cxOp, barrierOp), SPAN),
+                new GateCall("bell", List.of(angle), List.of(q0, q1), SPAN),
+                new Measure(qReg, cReg, SPAN),
+                new IfStatement("c", BigInteger.ONE, new Reset(q0, SPAN), SPAN),
+                new Barrier(List.of(q0, q1), SPAN)
+        );
+        return new Program("2.0", statements, SPAN);
     }
 
     @Test
@@ -55,10 +67,12 @@ class QasmAstTest {
     @Test
     void exhaustiveSwitchesCoverAllSealedHierarchies() {
         var program = buildRepresentativeProgram();
+        assertEquals(SPAN, program.span());
 
-        var StatementCount = 0;
-        for (var Statement : program.statements()) {
-            var tag = switch (Statement) {
+        var statementCount = 0;
+        for (var statement : program.statements()) {
+            assertEquals(SPAN, statement.span());
+            var tag = switch (statement) {
                 case Include i -> i.path();
                 case QregDeclaration q -> q.name();
                 case CregDeclaration c -> c.name();
@@ -70,7 +84,7 @@ class QasmAstTest {
                             case CxOperation _ -> "CX";
                             case GateCall call -> call.name();
                         };
-                        assertEquals(false, gateOpTag.isEmpty());
+                        assertFalse(gateOpTag.isEmpty());
                     }
                     yield g.name();
                 }
@@ -92,43 +106,45 @@ class QasmAstTest {
                 case CxOperation _ -> "CX";
                 case GateCall call -> call.name();
             };
-            assertEquals(false, tag.isEmpty());
-            StatementCount++;
+            assertFalse(tag.isEmpty());
+            statementCount++;
         }
-        assertEquals(9, StatementCount);
+        assertEquals(9, statementCount);
 
-        var args = List.<QasmArgument>of(
-                new QasmArgument.Register("q"),
-                new QasmArgument.Indexed("q", 0)
+        var args = List.<Argument>of(
+                new Argument.Register("q", SPAN),
+                new Argument.Indexed("q", 0, SPAN)
         );
         for (var arg : args) {
+            assertEquals(SPAN, arg.span());
             var rendered = switch (arg) {
-                case QasmArgument.Register r -> r.name();
-                case QasmArgument.Indexed i -> i.name() + "[" + i.index() + "]";
+                case Argument.Register r -> r.name();
+                case Argument.Indexed i -> i.name() + "[" + i.index() + "]";
             };
-            assertEquals(false, rendered.isEmpty());
+            assertFalse(rendered.isEmpty());
         }
 
-        var exprs = List.<QasmExpression>of(
-                new QasmExpression.RealLiteral(1.5),
-                new QasmExpression.IntLiteral(BigInteger.TEN),
-                new QasmExpression.Pi(),
-                new QasmExpression.Identifier("x"),
-                new QasmExpression.Unary(UnaryOperation.NEGATE, new QasmExpression.Pi()),
-                new QasmExpression.Binary(BinaryOperation.POW, new QasmExpression.IntLiteral(BigInteger.TWO), new QasmExpression.IntLiteral(BigInteger.TWO)),
-                new QasmExpression.FunctionCall(MathFunction.SQRT, new QasmExpression.RealLiteral(4.0))
+        var exprs = List.<Expression>of(
+                new Expression.RealLiteral(1.5, SPAN),
+                new Expression.IntLiteral(BigInteger.TEN, SPAN),
+                new Expression.Pi(SPAN),
+                new Expression.Identifier("x", SPAN),
+                new Expression.Unary(UnaryOperation.NEGATE, new Expression.Pi(SPAN), SPAN),
+                new Expression.Binary(BinaryOperation.POW, new Expression.IntLiteral(BigInteger.TWO, SPAN), new Expression.IntLiteral(BigInteger.TWO, SPAN), SPAN),
+                new Expression.FunctionCall(MathFunction.SQRT, new Expression.RealLiteral(4.0, SPAN), SPAN)
         );
         for (var expr : exprs) {
+            assertEquals(SPAN, expr.span());
             var kind = switch (expr) {
-                case QasmExpression.RealLiteral _ -> "real";
-                case QasmExpression.IntLiteral _ -> "int";
-                case QasmExpression.Pi _ -> "pi";
-                case QasmExpression.Identifier id -> id.name();
-                case QasmExpression.Unary u -> u.operator().name();
-                case QasmExpression.Binary b -> b.operator().name();
-                case QasmExpression.FunctionCall f -> f.function().qasmName();
+                case Expression.RealLiteral _ -> "real";
+                case Expression.IntLiteral _ -> "int";
+                case Expression.Pi _ -> "pi";
+                case Expression.Identifier id -> id.name();
+                case Expression.Unary u -> u.operator().name();
+                case Expression.Binary b -> b.operator().name();
+                case Expression.FunctionCall f -> f.function().qasmName();
             };
-            assertEquals(false, kind.isEmpty());
+            assertFalse(kind.isEmpty());
         }
     }
 

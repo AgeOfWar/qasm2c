@@ -79,8 +79,8 @@ class MainTest {
         var stdinResult = invoke(source, "--parse");
         assertEquals(0, stdinResult.exitCode());
         assertEquals("", stdinResult.stderr());
-        assertTrue(stdinResult.stdout().contains("QasmProgram[version=2.0"));
-        assertTrue(stdinResult.stdout().contains("QregDeclaration[name=q, size=1]"));
+        assertTrue(stdinResult.stdout().contains("Program[version=2.0"));
+        assertTrue(stdinResult.stdout().contains("QregDeclaration[name=q, size=1,"));
 
         var file = tempDir.resolve("parse.qasm");
         Files.writeString(file, source, StandardCharsets.UTF_8);

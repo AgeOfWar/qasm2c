@@ -1,94 +1,101 @@
 package it.unito.qasm2c.parser;
 
+import it.unito.qasm2c.source.SourceSpan;
+
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Optional;
 
 public interface QasmAst {
-    record QasmProgram(String version, List<QasmStatement> statements) {
+    record Program(String version, List<Statement> statements, SourceSpan span) {
     }
 
-    sealed interface QasmStatement permits Include, QregDeclaration, CregDeclaration, GateDeclaration, OpaqueDeclaration, IfStatement, QasmQuantumOperation, QasmGateOperation {
+    sealed interface Statement permits Include, QregDeclaration, CregDeclaration, GateDeclaration, OpaqueDeclaration, IfStatement, QuantumOperation, GateOperation {
+        SourceSpan span();
     }
 
-    record Include(String path) implements QasmStatement {
+    record Include(String path, SourceSpan span) implements Statement {
     }
 
-    record QregDeclaration(String name, int size) implements QasmStatement {
+    record QregDeclaration(String name, int size, SourceSpan span) implements Statement {
     }
 
-    record CregDeclaration(String name, int size) implements QasmStatement {
+    record CregDeclaration(String name, int size, SourceSpan span) implements Statement {
     }
 
-    record GateDeclaration(String name, List<String> params, List<String> qubits, List<QasmGateOperation> body) implements QasmStatement {
+    record GateDeclaration(String name, List<String> params, List<String> qubits, List<GateOperation> body, SourceSpan span) implements Statement {
     }
 
-    record OpaqueDeclaration(String name, List<String> params, List<String> qubits) implements QasmStatement {
+    record OpaqueDeclaration(String name, List<String> params, List<String> qubits, SourceSpan span) implements Statement {
     }
 
-    record IfStatement(String cregName, BigInteger value, QasmQuantumOperation operation) implements QasmStatement {
+    record IfStatement(String cregName, BigInteger value, QuantumOperation operation, SourceSpan span) implements Statement {
     }
 
-    sealed interface QasmQuantumOperation extends QasmStatement permits Measure, Reset, QasmUnitaryOperation {
+    sealed interface QuantumOperation extends Statement permits Measure, Reset, UnitaryOperation {
     }
 
-    record Measure(QasmArgument source, QasmArgument target) implements QasmQuantumOperation {
+    record Measure(Argument source, Argument target, SourceSpan span) implements QuantumOperation {
     }
 
-    record Reset(QasmArgument target) implements QasmQuantumOperation {
+    record Reset(Argument target, SourceSpan span) implements QuantumOperation {
     }
 
-    sealed interface QasmGateOperation extends QasmStatement permits Barrier, QasmUnitaryOperation {
+    sealed interface GateOperation extends Statement permits Barrier, UnitaryOperation {
     }
 
-    record Barrier(List<QasmArgument> arguments) implements QasmGateOperation {
+    record Barrier(List<Argument> arguments, SourceSpan span) implements GateOperation {
     }
 
-    sealed interface QasmUnitaryOperation extends QasmQuantumOperation, QasmGateOperation permits UOperation, CxOperation, GateCall {
+    sealed interface UnitaryOperation extends QuantumOperation, GateOperation permits UOperation, CxOperation, GateCall {
     }
 
-    record UOperation(QasmExpression theta, QasmExpression phi, QasmExpression lambda, QasmArgument target) implements QasmUnitaryOperation {
+    record UOperation(Expression theta, Expression phi, Expression lambda, Argument target, SourceSpan span) implements UnitaryOperation {
     }
 
-    record CxOperation(QasmArgument control, QasmArgument target) implements QasmUnitaryOperation {
+    record CxOperation(Argument control, Argument target, SourceSpan span) implements UnitaryOperation {
     }
 
-    record GateCall(String name, List<QasmExpression> params, List<QasmArgument> arguments) implements QasmUnitaryOperation {
+    record GateCall(String name, List<Expression> params, List<Argument> arguments, SourceSpan span) implements UnitaryOperation {
     }
 
-    sealed interface QasmArgument permits QasmArgument.Register, QasmArgument.Indexed {
+    sealed interface Argument permits Argument.Register, Argument.Indexed {
         String name();
 
-        record Register(String name) implements QasmArgument {
+        SourceSpan span();
+
+        record Register(String name, SourceSpan span) implements Argument {
         }
 
-        record Indexed(String name, int index) implements QasmArgument {
+        record Indexed(String name, int index, SourceSpan span) implements Argument {
         }
     }
 
-    sealed interface QasmExpression
-            permits QasmExpression.RealLiteral, QasmExpression.IntLiteral, QasmExpression.Pi,
-                    QasmExpression.Identifier, QasmExpression.Unary, QasmExpression.Binary, QasmExpression.FunctionCall {
+    sealed interface Expression
+            permits Expression.RealLiteral, Expression.IntLiteral, Expression.Pi,
+                    Expression.Identifier, Expression.Unary, Expression.Binary, Expression.FunctionCall {
 
-        record RealLiteral(double value) implements QasmExpression {
+        SourceSpan span();
+
+        record RealLiteral(double value, SourceSpan span) implements Expression {
         }
 
-        record IntLiteral(BigInteger value) implements QasmExpression {
+        record IntLiteral(BigInteger value, SourceSpan span) implements Expression {
         }
 
-        record Pi() implements QasmExpression {
+        record Pi(SourceSpan span) implements Expression {
         }
 
-        record Identifier(String name) implements QasmExpression {
+        record Identifier(String name, SourceSpan span) implements Expression {
         }
 
-        record Unary(UnaryOperation operator, QasmExpression operand) implements QasmExpression {
+        record Unary(UnaryOperation operator, Expression operand, SourceSpan span) implements Expression {
         }
 
-        record Binary(BinaryOperation operator, QasmExpression left, QasmExpression right) implements QasmExpression {
+        record Binary(BinaryOperation operator, Expression left, Expression right, SourceSpan span) implements Expression {
         }
 
-        record FunctionCall(MathFunction function, QasmExpression argument) implements QasmExpression {
+        record FunctionCall(MathFunction function, Expression argument, SourceSpan span) implements Expression {
         }
     }
 

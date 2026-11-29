@@ -22,15 +22,8 @@ public class QasmLexerException extends RuntimeException {
         this.span = span;
     }
 
-    /**
-     * Creates a lexer exception with 1-based line and column coordinates and length 1.
-     *
-     * @param message description of the lexical error
-     * @param line 1-based line number where the error occurred
-     * @param column 1-based column number where the error occurred
-     */
-    public QasmLexerException(String message, int line, int column) {
-        this(message, new SourceSpan(line, column, 1));
+    public QasmLexerException(String message, int line, int column, int offset) {
+        this(message, new SourceSpan(line, column, offset, 1));
     }
 
     public SourceSpan getSpan() {

@@ -2,7 +2,7 @@ package it.unito.qasm2c;
 
 import it.unito.qasm2c.lexer.QasmLexer;
 import it.unito.qasm2c.lexer.QasmLexerException;
-import it.unito.qasm2c.parser.Parser;
+import it.unito.qasm2c.parser.QasmParser;
 import it.unito.qasm2c.parser.QasmParserException;
 
 import java.io.BufferedReader;
@@ -121,7 +121,7 @@ public class Main {
         var lexer = new QasmLexer();
         switch (mode) {
             case LEX -> lexer.tokenize(reader).forEach(out::println);
-            case PARSE -> out.println(new Parser().parse(lexer.tokenize(reader)));
+            case PARSE -> out.println(new QasmParser().parse(lexer.tokenize(reader)));
             case TRANSPILE -> throw new IllegalStateException("Transpiler is not implemented yet");
         }
     }
