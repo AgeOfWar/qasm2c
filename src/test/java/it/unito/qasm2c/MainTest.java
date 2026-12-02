@@ -64,13 +64,15 @@ class MainTest {
         assertTrue(stdinResult.stdout().contains("RealLiteral[value=2.0]"));
         assertTrue(stdinResult.stdout().contains("Semicolon"));
         assertTrue(stdinResult.stdout().contains("Eof"));
+        assertTrue(stdinResult.stdout().contains("source=<stdin>"));
 
         var file = tempDir.resolve("lex.qasm");
         Files.writeString(file, source, StandardCharsets.UTF_8);
         var fileResult = invoke("", "--lex", file.toString());
         assertEquals(0, fileResult.exitCode());
         assertEquals("", fileResult.stderr());
-        assertEquals(stdinResult.stdout(), fileResult.stdout());
+        assertTrue(fileResult.stdout().contains("OpenQasm"));
+        assertTrue(fileResult.stdout().contains("source=" + file));
     }
 
     @Test
@@ -79,15 +81,17 @@ class MainTest {
         var stdinResult = invoke(source, "--parse");
         assertEquals(0, stdinResult.exitCode());
         assertEquals("", stdinResult.stderr());
-        assertTrue(stdinResult.stdout().contains("Program[version=2.0"));
+        assertTrue(stdinResult.stdout().contains("Program[version=Optional[2.0]"));
         assertTrue(stdinResult.stdout().contains("QregDeclaration[name=q, size=1,"));
+        assertTrue(stdinResult.stdout().contains("source=<stdin>"));
 
         var file = tempDir.resolve("parse.qasm");
         Files.writeString(file, source, StandardCharsets.UTF_8);
         var fileResult = invoke("", "--parse", file.toString());
         assertEquals(0, fileResult.exitCode());
         assertEquals("", fileResult.stderr());
-        assertEquals(stdinResult.stdout(), fileResult.stdout());
+        assertTrue(fileResult.stdout().contains("Program[version=Optional[2.0]"));
+        assertTrue(fileResult.stdout().contains("source=" + file));
     }
 
     @Test
@@ -119,7 +123,7 @@ class MainTest {
         assertEquals(1, lexError.exitCode());
         assertTrue(lexError.stderr().contains("Lexer error:"));
 
-        var parseError = invoke("qreg q[1];", "--parse");
+        var parseError = invoke("qreg q[1]", "--parse");
         assertEquals(1, parseError.exitCode());
         assertTrue(parseError.stderr().contains("Parser error:"));
     }

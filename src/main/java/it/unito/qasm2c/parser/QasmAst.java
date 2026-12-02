@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface QasmAst {
-    record Program(String version, List<Statement> statements, SourceSpan span) {
+    record Program(Optional<String> version, List<Statement> statements, SourceSpan span) {
     }
 
     sealed interface Statement permits Include, QregDeclaration, CregDeclaration, GateDeclaration, OpaqueDeclaration, IfStatement, QuantumOperation, GateOperation {

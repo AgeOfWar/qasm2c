@@ -32,6 +32,7 @@ import java.io.StringReader;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -161,7 +162,23 @@ class ParserTest {
     @Test
     void minimalHeaderOnlyProgram() {
         var program = parseSource("OPENQASM 2.0;");
-        assertEquals(new Program("2.0", List.of(), new SourceSpan(1, 1, 0, 13)), program);
+        assertEquals(new Program(Optional.of("2.0"), List.of(), new SourceSpan(1, 1, 0, 13)), program);
+    }
+
+    @Test
+    void headerlessAndEmptyProgramsParseWithoutVersion() {
+        var empty = parseSource("");
+        assertEquals(new Program(Optional.empty(), List.of(), new SourceSpan(1, 1, 0, 0)), empty);
+
+        var headerless = parseSource("qreg q[1];");
+        assertEquals(
+                new Program(
+                        Optional.empty(),
+                        List.of(new QregDeclaration("q", 1, new SourceSpan(1, 1, 0, 10))),
+                        new SourceSpan(1, 1, 0, 10)
+                ),
+                headerless
+        );
     }
 
     @Test
@@ -283,7 +300,7 @@ class ParserTest {
                 )
         );
 
-        assertEquals(new Program("2.0", expectedStatements, DUMMY_SPAN), program);
+        assertEquals(new Program(Optional.of("2.0"), expectedStatements, DUMMY_SPAN), program);
     }
 
     @Test
@@ -531,11 +548,14 @@ class ParserTest {
 
     @Test
     void syntaxErrorsReportAccurateSpan() {
-        var emptyError = assertThrows(QasmParserException.class, () -> parseSource(""));
-        assertEquals(new SourceSpan(1, 1, 0, 0), emptyError.getSpan());
+        var malformedHeader = assertThrows(QasmParserException.class, () -> parseSource("OPENQASM;"));
+        assertEquals(new SourceSpan(1, 9, 8, 1), malformedHeader.getSpan());
 
-        var missingHeader = assertThrows(QasmParserException.class, () -> parseSource("qreg q[1];"));
-        assertEquals(new SourceSpan(1, 1, 0, 4), missingHeader.getSpan());
+        var headerAfterStatement = assertThrows(
+                QasmParserException.class,
+                () -> parseSource("qreg q[1];\nOPENQASM 2.0;")
+        );
+        assertEquals(new SourceSpan(2, 1, 11, 8), headerAfterStatement.getSpan());
 
         var missingSemicolon = assertThrows(
                 QasmParserException.class,
@@ -618,11 +638,12 @@ class ParserTest {
 
     @Test
     void bundledQelib1ResourceParsesCleanly() throws IOException {
-        try (var stream = QasmParser.class.getResourceAsStream("/qelib1.inc")) {
+        try (var stream = QasmParser.class.getResourceAsStream("/stdlib/qelib1.inc")) {
             assertNotNull(stream);
             var qelibSource = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            var program = parseSource("OPENQASM 2.0;\n" + qelibSource);
+            var program = parseSource(qelibSource);
 
+            assertEquals(Optional.empty(), program.version());
             assertFalse(program.statements().isEmpty());
             assertTrue(program.statements().stream().allMatch(s -> s instanceof GateDeclaration));
 
@@ -632,5 +653,21 @@ class ParserTest {
             var expectedGates = Set.of("u3", "u2", "u1", "cx", "h", "x", "y", "z", "rx", "ry", "rz", "ccx");
             assertTrue(gateNames.containsAll(expectedGates));
         }
+    }
+
+    @Test
+    void parserPreservesCustomSourceNameOnAstAndErrors() {
+        var program = parser.parse(lexer.tokenize("OPENQASM 2.0;\nU(pi/2, 0, 0) q[0];", "bell.qasm"));
+        assertEquals("bell.qasm", program.span().source());
+        var uOp = (UOperation) program.statements().getFirst();
+        assertEquals("bell.qasm", uOp.span().source());
+        assertEquals("bell.qasm", uOp.theta().span().source());
+
+        var ex = assertThrows(
+                QasmParserException.class,
+                () -> parser.parse(lexer.tokenize("qreg q[1]", "bell.qasm"))
+        );
+        assertEquals("bell.qasm", ex.getSource());
+        assertEquals("bell.qasm", ex.getSpan().source());
     }
 }

@@ -53,7 +53,7 @@ class QasmAstTest {
                 new IfStatement("c", BigInteger.ONE, new Reset(q0, SPAN), SPAN),
                 new Barrier(List.of(q0, q1), SPAN)
         );
-        return new Program("2.0", statements, SPAN);
+        return new Program(Optional.of("2.0"), statements, SPAN);
     }
 
     @Test

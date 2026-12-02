@@ -93,12 +93,13 @@ public class Main {
 
         try {
             if (inputPath.isPresent()) {
-                try (var reader = Files.newBufferedReader(inputPath.get(), StandardCharsets.UTF_8)) {
-                    process(mode, reader, out);
+                var path = inputPath.get();
+                try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+                    process(mode, reader, path.toString(), out);
                 }
             } else {
                 var reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-                process(mode, reader, out);
+                process(mode, reader, "<stdin>", out);
             }
             return 0;
         } catch (QasmLexerException e) {
@@ -117,11 +118,11 @@ public class Main {
         }
     }
 
-    private static void process(Mode mode, BufferedReader reader, PrintStream out) {
+    private static void process(Mode mode, BufferedReader reader, String source, PrintStream out) {
         var lexer = new QasmLexer();
         switch (mode) {
-            case LEX -> lexer.tokenize(reader).forEach(out::println);
-            case PARSE -> out.println(new QasmParser().parse(lexer.tokenize(reader)));
+            case LEX -> lexer.tokenize(reader, source).forEach(out::println);
+            case PARSE -> out.println(new QasmParser().parse(lexer.tokenize(reader, source)));
             case TRANSPILE -> throw new IllegalStateException("Transpiler is not implemented yet");
         }
     }

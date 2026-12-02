@@ -17,7 +17,8 @@ public class QasmLexerException extends RuntimeException {
      * @param span source span where the error occurred
      */
     public QasmLexerException(String message, SourceSpan span) {
-        super(message + " at line " + Objects.requireNonNull(span, "span must not be null").line()
+        super(message + " in " + Objects.requireNonNull(span, "span must not be null").source()
+                + " at line " + span.line()
                 + ", column " + span.column());
         this.span = span;
     }
@@ -28,6 +29,10 @@ public class QasmLexerException extends RuntimeException {
 
     public SourceSpan getSpan() {
         return span;
+    }
+
+    public String getSource() {
+        return span.source();
     }
 
     public int getLine() {

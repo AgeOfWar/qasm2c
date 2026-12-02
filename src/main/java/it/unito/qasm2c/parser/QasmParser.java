@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 public class QasmParser {
@@ -58,17 +59,25 @@ public class QasmParser {
 
         private Program parseProgram() {
             if (current == null) throw new IllegalStateException("TokenParser not initialized");
-            var openQasmToken = expect(QasmTokenKind.OpenQasm.class, "'OPENQASM'");
-            var versionToken = expect(QasmTokenKind.RealLiteral.class, "OpenQASM version");
-            var version = ((QasmTokenKind.RealLiteral) versionToken.kind()).value();
-            var headerSemicolon = expect(QasmTokenKind.Semicolon.class, "';'");
+            var startSpan = current.span();
+            var version = Optional.<String>empty();
+            var endSpan = startSpan;
+
+            if (current.kind() instanceof QasmTokenKind.OpenQasm) {
+                expect(QasmTokenKind.OpenQasm.class, "'OPENQASM'");
+                var versionToken = expect(QasmTokenKind.RealLiteral.class, "OpenQASM version");
+                version = Optional.of(((QasmTokenKind.RealLiteral) versionToken.kind()).value());
+                endSpan = expect(QasmTokenKind.Semicolon.class, "';'").span();
+            }
 
             var statements = new ArrayList<Statement>();
             while (!(current.kind() instanceof QasmTokenKind.Eof)) {
                 statements.add(parseStatement());
             }
-            var endSpan = statements.isEmpty() ? headerSemicolon.span() : statements.getLast().span();
-            return new Program(version, List.copyOf(statements), openQasmToken.span().merge(endSpan));
+            if (!statements.isEmpty()) {
+                endSpan = statements.getLast().span();
+            }
+            return new Program(version, List.copyOf(statements), startSpan.merge(endSpan));
         }
 
         private Statement parseStatement() {

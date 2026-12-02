@@ -430,16 +430,38 @@ class QasmLexerTest {
 
     @Test
     void sourceSpanValidatesBounds() {
+        assertThrows(NullPointerException.class, () -> new SourceSpan(null, 1, 1, 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new SourceSpan("   ", 1, 1, 0, 1));
         assertThrows(IllegalArgumentException.class, () -> new SourceSpan(0, 1, 0, 1));
         assertThrows(IllegalArgumentException.class, () -> new SourceSpan(1, 0, 0, 1));
         assertThrows(IllegalArgumentException.class, () -> new SourceSpan(1, 1, -1, 1));
         assertThrows(IllegalArgumentException.class, () -> new SourceSpan(1, 1, 0, -1));
 
-        var start = new SourceSpan(1, 3, 2, 2);
-        var end = new SourceSpan(2, 5, 10, 3);
+        var start = new SourceSpan("a.qasm", 1, 3, 2, 2);
+        var end = new SourceSpan("a.qasm", 2, 5, 10, 3);
+        var other = new SourceSpan("b.qasm", 2, 5, 10, 3);
         assertEquals(4, start.endOffset());
-        assertEquals(new SourceSpan(1, 3, 2, 11), start.merge(end));
+        assertEquals(new SourceSpan("a.qasm", 1, 3, 2, 11), start.merge(end));
         assertThrows(IllegalArgumentException.class, () -> end.merge(start));
+        assertThrows(IllegalArgumentException.class, () -> start.merge(other));
+    }
+
+    @Test
+    void tokenizePreservesCustomSourceName() {
+        var source = "OPENQASM 2.0;\n@";
+        var fromString = lexer.tokenize("OPENQASM 2.0;", "bell.qasm").toList();
+        var fromReader = lexer.tokenize(new StringReader("OPENQASM 2.0;"), "bell.qasm").toList();
+        assertEquals(fromString, fromReader);
+        for (var token : fromString) {
+            assertEquals("bell.qasm", token.span().source());
+        }
+
+        var ex = assertThrows(
+                QasmLexerException.class,
+                () -> lexer.tokenize(source, "bell.qasm").toList()
+        );
+        assertEquals("bell.qasm", ex.getSource());
+        assertEquals("bell.qasm", ex.getSpan().source());
     }
 
     @Test
