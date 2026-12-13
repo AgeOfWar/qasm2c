@@ -2,28 +2,8 @@ package it.unito.qasm2c.parser;
 
 import it.unito.qasm2c.lexer.QasmLexer;
 import it.unito.qasm2c.lexer.QasmToken;
-import it.unito.qasm2c.parser.QasmAst.Argument;
-import it.unito.qasm2c.parser.QasmAst.Barrier;
-import it.unito.qasm2c.parser.QasmAst.BinaryOperation;
-import it.unito.qasm2c.parser.QasmAst.CregDeclaration;
-import it.unito.qasm2c.parser.QasmAst.CxOperation;
-import it.unito.qasm2c.parser.QasmAst.Expression;
-import it.unito.qasm2c.parser.QasmAst.GateCall;
-import it.unito.qasm2c.parser.QasmAst.GateDeclaration;
-import it.unito.qasm2c.parser.QasmAst.GateOperation;
-import it.unito.qasm2c.parser.QasmAst.IfStatement;
-import it.unito.qasm2c.parser.QasmAst.Include;
-import it.unito.qasm2c.parser.QasmAst.MathFunction;
-import it.unito.qasm2c.parser.QasmAst.Measure;
-import it.unito.qasm2c.parser.QasmAst.OpaqueDeclaration;
-import it.unito.qasm2c.parser.QasmAst.Program;
-import it.unito.qasm2c.parser.QasmAst.QregDeclaration;
-import it.unito.qasm2c.parser.QasmAst.QuantumOperation;
-import it.unito.qasm2c.parser.QasmAst.Reset;
-import it.unito.qasm2c.parser.QasmAst.Statement;
-import it.unito.qasm2c.parser.QasmAst.UOperation;
-import it.unito.qasm2c.parser.QasmAst.UnaryOperation;
-import it.unito.qasm2c.parser.QasmAst.UnitaryOperation;
+import it.unito.qasm2c.lexer.QasmTokenKind.TimeUnit;
+import it.unito.qasm2c.parser.QasmAst.*;
 import it.unito.qasm2c.source.SourceSpan;
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +19,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -53,301 +34,72 @@ class ParserTest {
         return parser.parse(lexer.tokenize(source));
     }
 
-    private Program parseSourceWithoutSpans(String source) {
-        return stripSpans(parseSource(source));
-    }
-
-    private Expression parseSingleExprWithoutSpans(String exprSource) {
-        var program = parseSourceWithoutSpans("OPENQASM 2.0;\nU(" + exprSource + ", 0, 0) q[0];");
-        var u = (UOperation) program.statements().getFirst();
-        return u.theta();
-    }
-
-    private static Program stripSpans(Program program) {
-        return new Program(
-                program.version(),
-                program.statements().stream().map(ParserTest::stripSpans).toList(),
-                DUMMY_SPAN
-        );
-    }
-
-    private static Statement stripSpans(Statement statement) {
-        return switch (statement) {
-            case Include i -> new Include(i.path(), DUMMY_SPAN);
-            case QregDeclaration q -> new QregDeclaration(q.name(), q.size(), DUMMY_SPAN);
-            case CregDeclaration c -> new CregDeclaration(c.name(), c.size(), DUMMY_SPAN);
-            case GateDeclaration g -> new GateDeclaration(
-                    g.name(),
-                    g.params(),
-                    g.qubits(),
-                    g.body().stream().map(ParserTest::stripSpans).toList(),
-                    DUMMY_SPAN
-            );
-            case OpaqueDeclaration o -> new OpaqueDeclaration(o.name(), o.params(), o.qubits(), DUMMY_SPAN);
-            case IfStatement ifs -> new IfStatement(ifs.cregName(), ifs.value(), stripSpans(ifs.operation()), DUMMY_SPAN);
-            case GateOperation g -> stripSpans(g);
-            case QuantumOperation q -> stripSpans(q);
-        };
-    }
-
-    private static QuantumOperation stripSpans(QuantumOperation operation) {
-        return switch (operation) {
-            case Measure m -> new Measure(stripSpans(m.source()), stripSpans(m.target()), DUMMY_SPAN);
-            case Reset r -> new Reset(stripSpans(r.target()), DUMMY_SPAN);
-            case UnitaryOperation u -> stripSpans(u);
-        };
-    }
-
-    private static GateOperation stripSpans(GateOperation operation) {
-        return switch (operation) {
-            case Barrier b -> new Barrier(b.arguments().stream().map(ParserTest::stripSpans).toList(), DUMMY_SPAN);
-            case UnitaryOperation u -> stripSpans(u);
-        };
-    }
-
-    private static UnitaryOperation stripSpans(UnitaryOperation operation) {
-        return switch (operation) {
-            case UOperation u -> new UOperation(
-                    stripSpans(u.theta()),
-                    stripSpans(u.phi()),
-                    stripSpans(u.lambda()),
-                    stripSpans(u.target()),
-                    DUMMY_SPAN
-            );
-            case CxOperation cx -> new CxOperation(stripSpans(cx.control()), stripSpans(cx.target()), DUMMY_SPAN);
-            case GateCall call -> new GateCall(
-                    call.name(),
-                    call.params().stream().map(ParserTest::stripSpans).toList(),
-                    call.arguments().stream().map(ParserTest::stripSpans).toList(),
-                    DUMMY_SPAN
-            );
-        };
-    }
-
-    private static Argument stripSpans(Argument argument) {
-        return switch (argument) {
-            case Argument.Register r -> new Argument.Register(r.name(), DUMMY_SPAN);
-            case Argument.Indexed i -> new Argument.Indexed(i.name(), i.index(), DUMMY_SPAN);
-        };
-    }
-
-    private static Expression stripSpans(Expression expression) {
-        return switch (expression) {
-            case Expression.RealLiteral r -> new Expression.RealLiteral(r.value(), DUMMY_SPAN);
-            case Expression.IntLiteral i -> new Expression.IntLiteral(i.value(), DUMMY_SPAN);
-            case Expression.Pi _ -> new Expression.Pi(DUMMY_SPAN);
-            case Expression.Identifier id -> new Expression.Identifier(id.name(), DUMMY_SPAN);
-            case Expression.Unary u -> new Expression.Unary(u.operator(), stripSpans(u.operand()), DUMMY_SPAN);
-            case Expression.Binary b -> new Expression.Binary(
-                    b.operator(),
-                    stripSpans(b.left()),
-                    stripSpans(b.right()),
-                    DUMMY_SPAN
-            );
-            case Expression.FunctionCall f -> new Expression.FunctionCall(
-                    f.function(),
-                    stripSpans(f.argument()),
-                    DUMMY_SPAN
-            );
-        };
-    }
-
-    private static void assertSpanText(String source, String expectedText, int expectedLine, int expectedColumn, SourceSpan span) {
-        assertEquals(expectedLine, span.line());
-        assertEquals(expectedColumn, span.column());
-        assertEquals(expectedText.length(), span.length());
-        assertEquals(expectedText, source.substring(span.offset(), span.endOffset()));
+    private Expression parseExpr(String exprSource) {
+        var program = parseSource("OPENQASM 3.0;\n" + exprSource + ";");
+        var stmt = assertInstanceOf(ExpressionStatement.class, program.statements().getFirst());
+        return stripSpans(stmt.expression());
     }
 
     @Test
-    void minimalHeaderOnlyProgram() {
-        var program = parseSource("OPENQASM 2.0;");
-        assertEquals(new Program(Optional.of("2.0"), List.of(), new SourceSpan(1, 1, 0, 13)), program);
-    }
-
-    @Test
-    void headerlessAndEmptyProgramsParseWithoutVersion() {
-        var empty = parseSource("");
-        assertEquals(new Program(Optional.empty(), List.of(), new SourceSpan(1, 1, 0, 0)), empty);
-
-        var headerless = parseSource("qreg q[1];");
+    void parsesAllBinaryAndUnaryOperatorsWithCorrectPrecedenceAndAssociativity() {
         assertEquals(
-                new Program(
-                        Optional.empty(),
-                        List.of(new QregDeclaration("q", 1, new SourceSpan(1, 1, 0, 10))),
-                        new SourceSpan(1, 1, 0, 10)
-                ),
-                headerless
-        );
-    }
-
-    @Test
-    void declarationsAndStatements() {
-        var source = """
-                OPENQASM 2.0;
-                include "qelib1.inc";
-                qreg q[2];
-                creg c[2];
-                opaque o1 a, b;
-                opaque o2() a;
-                opaque o3(theta, phi) a, b;
-                gate g1 a { }
-                gate g2() a, b {
-                    U(pi, 0, pi) a;
-                    CX a, b;
-                    g1 b;
-                    barrier a, b;
-                }
-                gate g3(theta) a {
-                    g1() a;
-                }
-                g2 q[0], q[1];
-                g3(0.5) q[0];
-                barrier q, q[1];
-                measure q -> c;
-                measure q[0] -> c[1];
-                reset q[1];
-                if (c == 18446744073709551615) x q[0];
-                if (c == 0) measure q[0] -> c[0];
-                if (c == 1) reset q;
-                """;
-
-        var program = parseSourceWithoutSpans(source);
-
-        var expectedStatements = List.<Statement>of(
-                new Include("qelib1.inc", DUMMY_SPAN),
-                new QregDeclaration("q", 2, DUMMY_SPAN),
-                new CregDeclaration("c", 2, DUMMY_SPAN),
-                new OpaqueDeclaration("o1", List.of(), List.of("a", "b"), DUMMY_SPAN),
-                new OpaqueDeclaration("o2", List.of(), List.of("a"), DUMMY_SPAN),
-                new OpaqueDeclaration("o3", List.of("theta", "phi"), List.of("a", "b"), DUMMY_SPAN),
-                new GateDeclaration("g1", List.of(), List.of("a"), List.of(), DUMMY_SPAN),
-                new GateDeclaration(
-                        "g2",
-                        List.of(),
-                        List.of("a", "b"),
-                        List.of(
-                                new UOperation(
-                                        new Expression.Pi(DUMMY_SPAN),
-                                        new Expression.IntLiteral(BigInteger.ZERO, DUMMY_SPAN),
-                                        new Expression.Pi(DUMMY_SPAN),
-                                        new Argument.Register("a", DUMMY_SPAN),
-                                        DUMMY_SPAN
-                                ),
-                                new CxOperation(
-                                        new Argument.Register("a", DUMMY_SPAN),
-                                        new Argument.Register("b", DUMMY_SPAN),
-                                        DUMMY_SPAN
-                                ),
-                                new GateCall("g1", List.of(), List.of(new Argument.Register("b", DUMMY_SPAN)), DUMMY_SPAN),
-                                new Barrier(
-                                        List.of(
-                                                new Argument.Register("a", DUMMY_SPAN),
-                                                new Argument.Register("b", DUMMY_SPAN)
+                new Expression.Binary(
+                        BinaryOperation.LOGICAL_OR,
+                        new Expression.Identifier("a", DUMMY_SPAN),
+                        new Expression.Binary(
+                                BinaryOperation.LOGICAL_AND,
+                                new Expression.Identifier("b", DUMMY_SPAN),
+                                new Expression.Binary(
+                                        BinaryOperation.BIT_OR,
+                                        new Expression.Identifier("c", DUMMY_SPAN),
+                                        new Expression.Binary(
+                                                BinaryOperation.BIT_XOR,
+                                                new Expression.Identifier("d", DUMMY_SPAN),
+                                                new Expression.Binary(
+                                                        BinaryOperation.BIT_AND,
+                                                        new Expression.Identifier("e", DUMMY_SPAN),
+                                                        new Expression.Binary(
+                                                                BinaryOperation.EQ,
+                                                                new Expression.Identifier("f", DUMMY_SPAN),
+                                                                new Expression.Binary(
+                                                                        BinaryOperation.LT,
+                                                                        new Expression.Identifier("g", DUMMY_SPAN),
+                                                                        new Expression.Binary(
+                                                                                BinaryOperation.SHL,
+                                                                                new Expression.Identifier("h", DUMMY_SPAN),
+                                                                                new Expression.Binary(
+                                                                                        BinaryOperation.ADD,
+                                                                                        new Expression.Identifier("i", DUMMY_SPAN),
+                                                                                        new Expression.Binary(
+                                                                                                BinaryOperation.MUL,
+                                                                                                new Expression.Identifier("j", DUMMY_SPAN),
+                                                                                                new Expression.Binary(
+                                                                                                        BinaryOperation.POW,
+                                                                                                        new Expression.Identifier("k", DUMMY_SPAN),
+                                                                                                        new Expression.Identifier("l", DUMMY_SPAN),
+                                                                                                        DUMMY_SPAN
+                                                                                                ),
+                                                                                                DUMMY_SPAN
+                                                                                        ),
+                                                                                        DUMMY_SPAN
+                                                                                ),
+                                                                                DUMMY_SPAN
+                                                                        ),
+                                                                        DUMMY_SPAN
+                                                                ),
+                                                                DUMMY_SPAN
+                                                        ),
+                                                        DUMMY_SPAN
+                                                ),
+                                                DUMMY_SPAN
                                         ),
                                         DUMMY_SPAN
-                                )
-                        ),
-                        DUMMY_SPAN
-                ),
-                new GateDeclaration(
-                        "g3",
-                        List.of("theta"),
-                        List.of("a"),
-                        List.of(new GateCall("g1", List.of(), List.of(new Argument.Register("a", DUMMY_SPAN)), DUMMY_SPAN)),
-                        DUMMY_SPAN
-                ),
-                new GateCall(
-                        "g2",
-                        List.of(),
-                        List.of(new Argument.Indexed("q", 0, DUMMY_SPAN), new Argument.Indexed("q", 1, DUMMY_SPAN)),
-                        DUMMY_SPAN
-                ),
-                new GateCall(
-                        "g3",
-                        List.of(new Expression.RealLiteral(0.5, DUMMY_SPAN)),
-                        List.of(new Argument.Indexed("q", 0, DUMMY_SPAN)),
-                        DUMMY_SPAN
-                ),
-                new Barrier(
-                        List.of(new Argument.Register("q", DUMMY_SPAN), new Argument.Indexed("q", 1, DUMMY_SPAN)),
-                        DUMMY_SPAN
-                ),
-                new Measure(new Argument.Register("q", DUMMY_SPAN), new Argument.Register("c", DUMMY_SPAN), DUMMY_SPAN),
-                new Measure(new Argument.Indexed("q", 0, DUMMY_SPAN), new Argument.Indexed("c", 1, DUMMY_SPAN), DUMMY_SPAN),
-                new Reset(new Argument.Indexed("q", 1, DUMMY_SPAN), DUMMY_SPAN),
-                new IfStatement(
-                        "c",
-                        new BigInteger("18446744073709551615"),
-                        new GateCall("x", List.of(), List.of(new Argument.Indexed("q", 0, DUMMY_SPAN)), DUMMY_SPAN),
-                        DUMMY_SPAN
-                ),
-                new IfStatement(
-                        "c",
-                        BigInteger.ZERO,
-                        new Measure(
-                                new Argument.Indexed("q", 0, DUMMY_SPAN),
-                                new Argument.Indexed("c", 0, DUMMY_SPAN),
+                                ),
                                 DUMMY_SPAN
                         ),
                         DUMMY_SPAN
                 ),
-                new IfStatement(
-                        "c",
-                        BigInteger.ONE,
-                        new Reset(new Argument.Register("q", DUMMY_SPAN), DUMMY_SPAN),
-                        DUMMY_SPAN
-                )
-        );
-
-        assertEquals(new Program(Optional.of("2.0"), expectedStatements, DUMMY_SPAN), program);
-    }
-
-    @Test
-    void expressionPrecedenceAssociativityAndBuiltins() {
-        assertEquals(
-                new Expression.Binary(
-                        BinaryOperation.ADD,
-                        new Expression.IntLiteral(BigInteger.ONE, DUMMY_SPAN),
-                        new Expression.Binary(
-                                BinaryOperation.MUL,
-                                new Expression.IntLiteral(BigInteger.TWO, DUMMY_SPAN),
-                                new Expression.IntLiteral(BigInteger.valueOf(3), DUMMY_SPAN),
-                                DUMMY_SPAN
-                        ),
-                        DUMMY_SPAN
-                ),
-                parseSingleExprWithoutSpans("1 + 2 * 3")
-        );
-
-        assertEquals(
-                new Expression.Binary(
-                        BinaryOperation.SUB,
-                        new Expression.Binary(
-                                BinaryOperation.SUB,
-                                new Expression.IntLiteral(BigInteger.TEN, DUMMY_SPAN),
-                                new Expression.IntLiteral(BigInteger.valueOf(3), DUMMY_SPAN),
-                                DUMMY_SPAN
-                        ),
-                        new Expression.IntLiteral(BigInteger.TWO, DUMMY_SPAN),
-                        DUMMY_SPAN
-                ),
-                parseSingleExprWithoutSpans("10 - 3 - 2")
-        );
-
-        assertEquals(
-                new Expression.Binary(
-                        BinaryOperation.DIV,
-                        new Expression.Binary(
-                                BinaryOperation.DIV,
-                                new Expression.IntLiteral(BigInteger.valueOf(8), DUMMY_SPAN),
-                                new Expression.IntLiteral(BigInteger.valueOf(4), DUMMY_SPAN),
-                                DUMMY_SPAN
-                        ),
-                        new Expression.IntLiteral(BigInteger.TWO, DUMMY_SPAN),
-                        DUMMY_SPAN
-                ),
-                parseSingleExprWithoutSpans("8 / 4 / 2")
+                parseExpr("a || b && c | d ^ e & f == g < h << i + j * k ** l")
         );
 
         assertEquals(
@@ -362,7 +114,7 @@ class ParserTest {
                         ),
                         DUMMY_SPAN
                 ),
-                parseSingleExprWithoutSpans("2 ^ 3 ^ 2")
+                parseExpr("2 ** 3 ** 2")
         );
 
         assertEquals(
@@ -371,12 +123,12 @@ class ParserTest {
                         new Expression.Binary(
                                 BinaryOperation.POW,
                                 new Expression.IntLiteral(BigInteger.TWO, DUMMY_SPAN),
-                                new Expression.IntLiteral(BigInteger.TWO, DUMMY_SPAN),
+                                new Expression.IntLiteral(BigInteger.valueOf(3), DUMMY_SPAN),
                                 DUMMY_SPAN
                         ),
                         DUMMY_SPAN
                 ),
-                parseSingleExprWithoutSpans("-2 ^ 2")
+                parseExpr("-2 ** 3")
         );
 
         assertEquals(
@@ -390,258 +142,301 @@ class ParserTest {
                         ),
                         DUMMY_SPAN
                 ),
-                parseSingleExprWithoutSpans("2 ^ -3")
+                parseExpr("2 ** -3")
         );
 
         assertEquals(
                 new Expression.Unary(
-                        UnaryOperation.NEGATE,
-                        new Expression.Unary(UnaryOperation.NEGATE, new Expression.Identifier("theta", DUMMY_SPAN), DUMMY_SPAN),
-                        DUMMY_SPAN
-                ),
-                parseSingleExprWithoutSpans("--theta")
-        );
-
-        assertEquals(
-                new Expression.Binary(
-                        BinaryOperation.MUL,
-                        new Expression.Binary(
-                                BinaryOperation.ADD,
-                                new Expression.IntLiteral(BigInteger.ONE, DUMMY_SPAN),
-                                new Expression.IntLiteral(BigInteger.TWO, DUMMY_SPAN),
-                                DUMMY_SPAN
-                        ),
-                        new Expression.IntLiteral(BigInteger.valueOf(3), DUMMY_SPAN),
-                        DUMMY_SPAN
-                ),
-                parseSingleExprWithoutSpans("(1 + 2) * 3")
-        );
-
-        assertEquals(
-                new Expression.FunctionCall(
-                        MathFunction.SIN,
-                        new Expression.FunctionCall(
-                                MathFunction.COS,
-                                new Expression.FunctionCall(
-                                        MathFunction.TAN,
-                                        new Expression.FunctionCall(
-                                                MathFunction.EXP,
-                                                new Expression.FunctionCall(
-                                                        MathFunction.LN,
-                                                        new Expression.FunctionCall(
-                                                                MathFunction.SQRT,
-                                                                new Expression.Pi(DUMMY_SPAN),
-                                                                DUMMY_SPAN
-                                                        ),
-                                                        DUMMY_SPAN
-                                                ),
-                                                DUMMY_SPAN
-                                        ),
+                        UnaryOperation.BIT_NOT,
+                        new Expression.Unary(
+                                UnaryOperation.LOGICAL_NOT,
+                                new Expression.Unary(
+                                        UnaryOperation.PLUS,
+                                        new Expression.Identifier("x", DUMMY_SPAN),
                                         DUMMY_SPAN
                                 ),
                                 DUMMY_SPAN
                         ),
                         DUMMY_SPAN
                 ),
-                parseSingleExprWithoutSpans("sin(cos(tan(exp(ln(sqrt(pi))))))")
+                parseExpr("~!+x")
         );
+
+        var mixedBin = parseExpr("1 - 2 + 3 * 4 / 5 % 2 << 1 >> 1 <= 3 > 1 >= 0 != false");
+        assertInstanceOf(Expression.Binary.class, mixedBin);
     }
 
     @Test
-    void astNodeSpansMatchSourceSubstrings() {
+    void parsesAllLiteralsCastsDurationOfCallsAndIndexing() {
+        assertEquals(new Expression.IntLiteral(BigInteger.valueOf(5), DUMMY_SPAN), parseExpr("0b101"));
+        assertEquals(new Expression.IntLiteral(BigInteger.valueOf(61), DUMMY_SPAN), parseExpr("0o75"));
+        assertEquals(new Expression.IntLiteral(BigInteger.valueOf(42), DUMMY_SPAN), parseExpr("0x2A"));
+        assertEquals(new Expression.FloatLiteral(1.25, DUMMY_SPAN), parseExpr("1.25"));
+        assertEquals(new Expression.ImaginaryLiteral(0.5, DUMMY_SPAN), parseExpr("0.5im"));
+        assertEquals(new Expression.BooleanLiteral(true, DUMMY_SPAN), parseExpr("true"));
+        assertEquals(new Expression.BitstringLiteral("1010", DUMMY_SPAN), parseExpr("\"10_10\""));
+        assertEquals(new Expression.TimingLiteral(100.0, TimeUnit.NS, DUMMY_SPAN), parseExpr("100ns"));
+        assertEquals(new Expression.HardwareQubit("$3", DUMMY_SPAN), parseExpr("$3"));
+
+        var castExpr = assertInstanceOf(Expression.Cast.class, parseExpr("float[64](x)"));
+        assertInstanceOf(ScalarType.Float.class, castExpr.targetType());
+
+        var durationExpr = assertInstanceOf(Expression.DurationOf.class, parseExpr("durationof({ h q[0]; })"));
+        assertEquals(1, durationExpr.body().statements().size());
+
+        var indexedCall = assertInstanceOf(Expression.Index.class, parseExpr("fn(a, b,)[0:2:6]"));
+        assertInstanceOf(Expression.FunctionCall.class, indexedCall.target());
+        var items = assertInstanceOf(IndexOperator.Items.class, indexedCall.index());
+        var range = assertInstanceOf(IndexElement.Range.class, items.items().getFirst()).range();
+        assertTrue(range.start().isPresent());
+        assertTrue(range.step().isPresent());
+        assertTrue(range.end().isPresent());
+    }
+
+    @Test
+    void parsesDeclarationsTypesIoAndAliases() {
         var source = """
-                OPENQASM 2.0;
-                include "qelib1.inc";
-                opaque op(theta) a;
-                gate bell(phi) a, b {
-                  U(pi/2, -phi, sin(0.5)) a;
-                  CX a, b;
-                  barrier a, b;
-                }
-                qreg q[2];
-                creg c[2];
-                bell(1) q[0], q[1];
-                measure q[0] -> c[0];
-                if (c == 1) reset q;
-                barrier q;""";
-
-        var program = parseSource(source);
-        assertSpanText(source, source, 1, 1, program.span());
-
-        var include = (Include) program.statements().get(0);
-        assertSpanText(source, "include \"qelib1.inc\";", 2, 1, include.span());
-
-        var opaque = (OpaqueDeclaration) program.statements().get(1);
-        assertSpanText(source, "opaque op(theta) a;", 3, 1, opaque.span());
-
-        var gate = (GateDeclaration) program.statements().get(2);
-        assertSpanText(
-                source,
-                "gate bell(phi) a, b {\n  U(pi/2, -phi, sin(0.5)) a;\n  CX a, b;\n  barrier a, b;\n}",
-                4,
-                1,
-                gate.span()
-        );
-
-        var uOp = (UOperation) gate.body().get(0);
-        assertSpanText(source, "U(pi/2, -phi, sin(0.5)) a;", 5, 3, uOp.span());
-        assertSpanText(source, "pi/2", 5, 5, uOp.theta().span());
-        var divExpr = (Expression.Binary) uOp.theta();
-        assertSpanText(source, "pi", 5, 5, divExpr.left().span());
-        assertSpanText(source, "2", 5, 8, divExpr.right().span());
-        assertSpanText(source, "-phi", 5, 11, uOp.phi().span());
-        var negExpr = (Expression.Unary) uOp.phi();
-        assertSpanText(source, "phi", 5, 12, negExpr.operand().span());
-        assertSpanText(source, "sin(0.5)", 5, 17, uOp.lambda().span());
-        var sinCall = (Expression.FunctionCall) uOp.lambda();
-        assertSpanText(source, "0.5", 5, 21, sinCall.argument().span());
-        assertSpanText(source, "a", 5, 27, uOp.target().span());
-
-        var cxOp = (CxOperation) gate.body().get(1);
-        assertSpanText(source, "CX a, b;", 6, 3, cxOp.span());
-
-        var gateBarrier = (Barrier) gate.body().get(2);
-        assertSpanText(source, "barrier a, b;", 7, 3, gateBarrier.span());
-
-        var qreg = (QregDeclaration) program.statements().get(3);
-        assertSpanText(source, "qreg q[2];", 9, 1, qreg.span());
-
-        var creg = (CregDeclaration) program.statements().get(4);
-        assertSpanText(source, "creg c[2];", 10, 1, creg.span());
-
-        var call = (GateCall) program.statements().get(5);
-        assertSpanText(source, "bell(1) q[0], q[1];", 11, 1, call.span());
-        assertSpanText(source, "1", 11, 6, call.params().getFirst().span());
-        assertSpanText(source, "q[0]", 11, 9, call.arguments().get(0).span());
-        assertSpanText(source, "q[1]", 11, 15, call.arguments().get(1).span());
-
-        var measure = (Measure) program.statements().get(6);
-        assertSpanText(source, "measure q[0] -> c[0];", 12, 1, measure.span());
-
-        var ifStmt = (IfStatement) program.statements().get(7);
-        assertSpanText(source, "if (c == 1) reset q;", 13, 1, ifStmt.span());
-        assertSpanText(source, "reset q;", 13, 13, ifStmt.operation().span());
-
-        var barrier = (Barrier) program.statements().get(8);
-        assertSpanText(source, "barrier q;", 14, 1, barrier.span());
-    }
-
-    @Test
-    void streamingAndListTokenSourcesProduceIdenticalAst() {
-        var circuit = """
-                OPENQASM 2.0;
-                include "qelib1.inc";
-                qreg q[2];
-                creg c[2];
-                gate bell a, b {
-                    U(pi/2, 0, pi) a;
-                    CX a, b;
-                }
-                bell q[0], q[1];
-                measure q -> c;
+                OPENQASM 3.0;
+                qubit q0;
+                qubit[3] q;
+                bit b;
+                int[32] i = 1;
+                uint[8] u = 0xFF;
+                float[64] f = 1.5;
+                angle[32] a = pi / 2;
+                bool ok = false;
+                duration dt = 10ms;
+                stretch s;
+                complex[float[64]] z = 1.0 + 2.0im;
+                complex z_default;
+                array[int[32], 2, 3] mat = {{1, 2, 3}, {4, 5, 6},};
+                const float[64] C = 2.0;
+                input angle[32] inp;
+                output bit[2] outp;
+                let pair = q[{0, 2}] ++ q[1:];
                 """;
 
-        var fromList = parser.parse(lexer.tokenize(circuit));
-        var fromStream = parser.parse(lexer.tokenize(new StringReader(circuit)));
-        assertEquals(fromList, fromStream);
+        var program = parseSource(source);
+        assertEquals(Optional.of("3.0"), program.version());
+        assertEquals(17, program.statements().size());
+
+        var q0 = assertInstanceOf(QuantumDeclaration.class, program.statements().get(0));
+        assertTrue(q0.type().size().isEmpty());
+        var q = assertInstanceOf(QuantumDeclaration.class, program.statements().get(1));
+        assertTrue(q.type().size().isPresent());
+
+        var mat = assertInstanceOf(ClassicalDeclaration.class, program.statements().get(12));
+        var arrType = assertInstanceOf(ArrayType.class, mat.type());
+        assertEquals(2, arrType.dimensions().size());
+        var arrLit = assertInstanceOf(Expression.ArrayLiteral.class, mat.initializer().orElseThrow());
+        assertEquals(2, arrLit.elements().size());
+
+        var cDecl = assertInstanceOf(ConstDeclaration.class, program.statements().get(13));
+        assertEquals("C", cDecl.name());
+
+        var inDecl = assertInstanceOf(IoDeclaration.class, program.statements().get(14));
+        assertEquals(IoDirection.INPUT, inDecl.direction());
+        var outDecl = assertInstanceOf(IoDeclaration.class, program.statements().get(15));
+        assertEquals(IoDirection.OUTPUT, outDecl.direction());
+
+        var letDecl = assertInstanceOf(AliasDeclaration.class, program.statements().get(16));
+        assertEquals(2, letDecl.values().size());
     }
 
     @Test
-    void syntaxErrorsReportAccurateSpan() {
-        var malformedHeader = assertThrows(QasmParserException.class, () -> parseSource("OPENQASM;"));
-        assertEquals(new SourceSpan(1, 9, 8, 1), malformedHeader.getSpan());
+    void parsesGatesSubroutinesExternCalAndDefcal() {
+        var source = """
+                pragma target simulator --fast
+                @qos.keep
+                @schedule.asap immediate
+                include "stdgates.inc";
+                defcalgrammar "openpulse";
+                gate custom(theta, phi,) a, b, {
+                    h a;
+                    ctrl @ x a, b;
+                    gphase(-theta);
+                }
+                def helper(qubit[2] q, readonly array[int[32], #dim=1] r, mutable array[float[64], 4] m) -> bit {
+                    bit x = measure q[0];
+                    return measure q[1];
+                }
+                extern ext_fn(int[32], readonly array[float[64], 2],) -> float[64];
+                cal {}
+                cal { play(d0, wf); }
+                defcal measure $0 -> bit { capture(ch0); }
+                defcal reset q0 { reset_pulse(q0); }
+                defcal delay(100ns) $0 { wait(100ns); }
+                defcal rx(angle[32] theta, pi / 2) $0 { pulse(theta); }
+                """;
 
-        var headerAfterStatement = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("qreg q[1];\nOPENQASM 2.0;")
-        );
-        assertEquals(new SourceSpan(2, 1, 11, 8), headerAfterStatement.getSpan());
+        var program = parseSource(source);
+        assertEquals(Optional.empty(), program.version());
+        assertEquals(12, program.statements().size());
 
-        var missingSemicolon = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\nqreg q[1]\ncreg c[1];")
-        );
-        assertEquals(new SourceSpan(3, 1, 24, 4), missingSemicolon.getSpan());
+        var pragma = assertInstanceOf(Pragma.class, program.statements().get(0));
+        assertEquals("target simulator --fast", pragma.content());
 
-        var barrierInIf = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\nif (c == 1) barrier q;")
-        );
-        assertEquals(new SourceSpan(2, 13, 26, 7), barrierInIf.getSpan());
+        var annotated = assertInstanceOf(AnnotatedStatement.class, program.statements().get(1));
+        assertEquals(2, annotated.annotations().size());
+        assertEquals(Optional.empty(), annotated.annotations().get(0).content());
+        assertEquals(Optional.of("immediate"), annotated.annotations().get(1).content());
+        assertInstanceOf(Include.class, annotated.statement());
 
-        var qregInIf = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\nif (c == 1) qreg q[1];")
-        );
-        assertEquals(new SourceSpan(2, 13, 26, 4), qregInIf.getSpan());
+        assertInstanceOf(DefcalGrammar.class, program.statements().get(2));
 
-        var measureInGate = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\ngate g a { measure a -> c; }")
-        );
-        assertEquals(new SourceSpan(2, 12, 25, 7), measureInGate.getSpan());
+        var gate = assertInstanceOf(GateDeclaration.class, program.statements().get(3));
+        assertEquals(List.of("theta", "phi"), gate.params());
+        assertEquals(List.of("a", "b"), gate.qubits());
+        assertEquals(3, gate.body().statements().size());
 
-        var indexedInGate = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\ngate g a { CX a[0], a; }")
-        );
-        assertEquals(new SourceSpan(2, 16, 29, 1), indexedInGate.getSpan());
+        var def = assertInstanceOf(DefDeclaration.class, program.statements().get(4));
+        assertEquals(3, def.parameters().size());
+        var ref1 = assertInstanceOf(ArrayReferenceType.class, def.parameters().get(1).type());
+        assertEquals(ArrayMutability.READONLY, ref1.mutability());
+        assertInstanceOf(ArrayRefDimensions.Dim.class, ref1.dimensions());
+        var ref2 = assertInstanceOf(ArrayReferenceType.class, def.parameters().get(2).type());
+        assertEquals(ArrayMutability.MUTABLE, ref2.mutability());
+        assertInstanceOf(ArrayRefDimensions.Explicit.class, ref2.dimensions());
+        assertTrue(def.returnType().isPresent());
 
-        var wrongUArity = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\nU(0, 0) q[0];")
-        );
-        assertEquals(new SourceSpan(2, 7, 20, 1), wrongUArity.getSpan());
+        var ext = assertInstanceOf(ExternDeclaration.class, program.statements().get(5));
+        assertEquals(2, ext.parameters().size());
 
-        var wrongCxArity = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\nCX q[0];")
-        );
-        assertEquals(new SourceSpan(2, 8, 21, 1), wrongCxArity.getSpan());
+        var calEmpty = assertInstanceOf(CalStatement.class, program.statements().get(6));
+        assertEquals(Optional.empty(), calEmpty.body());
+        var calNonEmpty = assertInstanceOf(CalStatement.class, program.statements().get(7));
+        assertEquals(Optional.of(" play(d0, wf); "), calNonEmpty.body());
 
-        var unclosedGate = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\ngate g a { CX a, a;")
-        );
-        assertEquals(2, unclosedGate.getLine());
-        assertEquals(20, unclosedGate.getColumn());
-
-        var unclosedParen = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\nU((pi/2, 0, 0) q[0];")
-        );
-        assertEquals(new SourceSpan(2, 8, 21, 1), unclosedParen.getSpan());
-
-        var mathWithoutParen = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\nU(sin + 1, 0, 0) q[0];")
-        );
-        assertEquals(new SourceSpan(2, 7, 20, 1), mathWithoutParen.getSpan());
-
-        var overflowInt = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\nqreg q[99999999999999999999];")
-        );
-        assertEquals(new SourceSpan(2, 8, 21, 20), overflowInt.getSpan());
-
-        var nonFiniteReal = assertThrows(
-                QasmParserException.class,
-                () -> parseSource("OPENQASM 2.0;\nU(1e999, 0, 0) q[0];")
-        );
-        assertEquals(new SourceSpan(2, 3, 16, 5), nonFiniteReal.getSpan());
+        var d1 = assertInstanceOf(DefcalStatement.class, program.statements().get(8));
+        assertInstanceOf(DefcalTarget.Measure.class, d1.target());
+        assertTrue(d1.returnType().isPresent());
+        var d2 = assertInstanceOf(DefcalStatement.class, program.statements().get(9));
+        assertInstanceOf(DefcalTarget.Reset.class, d2.target());
+        var d3 = assertInstanceOf(DefcalStatement.class, program.statements().get(10));
+        assertInstanceOf(DefcalTarget.Delay.class, d3.target());
+        var d4 = assertInstanceOf(DefcalStatement.class, program.statements().get(11));
+        assertInstanceOf(DefcalTarget.Gate.class, d4.target());
+        assertInstanceOf(DefcalArgument.Param.class, d4.arguments().get(0));
+        assertInstanceOf(DefcalArgument.Expr.class, d4.arguments().get(1));
     }
 
     @Test
-    void nullInputsThrowNullPointerException() {
-        assertThrows(NullPointerException.class, () -> parser.parse((Stream<QasmToken>) null));
+    void parsesQuantumDirectivesControlFlowAssignmentsAndDisambiguations() {
+        var source = """
+                OPENQASM 3.0;
+                qubit[3] q;
+                bit[3] c;
+                int[32] n = 0;
+                inv @ pow(2) @ ctrl(2) @ negctrl @ x[50ns] q[0], q[1], $2;
+                ctrl @ gphase(pi/2)[20ns] q[0];
+                gphase(pi);
+                reset q[0];
+                barrier;
+                barrier q[0], $1;
+                delay[100ns];
+                delay[100ns] q[0];
+                nop;
+                nop q[1];
+                box[200ns] { x q[0]; }
+                if (n == 0) x q[0]; else { z q[0]; }
+                for int i in {0, 1, 2,} { h q[i]; }
+                for int j in [0:2] x q[j];
+                for uint k in [0:2:6] { y q[k]; }
+                for int v in c { nop; }
+                while (n < 1) { n += 1; }
+                switch (n) {
+                    case 0, 1 { break; }
+                    default { continue; }
+                }
+                measure q[0];
+                c = measure q;
+                c[0] = h q[0];
+                n = 1; n += 1; n -= 1; n *= 1; n /= 1; n %= 2;
+                n &= 1; n |= 1; n ^= 1; n <<= 1; n >>= 1; n **= 2;
+                float(n) + 1;
+                fn(n)[0];
+                a[0] q[0];
+                fn(n)[10ns] q[0];
+                end;
+                return helper(q);
+                return;
+                """;
+
+        var program = parseSource(source);
+        assertEquals(43, program.statements().size());
+
+        var modGate = assertInstanceOf(GateCall.class, program.statements().get(3));
+        assertEquals(4, modGate.modifiers().size());
+        assertTrue(modGate.duration().isPresent());
+        assertEquals(3, modGate.operands().size());
+
+        var gpWithOp = assertInstanceOf(GphaseCall.class, program.statements().get(4));
+        assertEquals(1, gpWithOp.modifiers().size());
+        assertTrue(gpWithOp.duration().isPresent());
+        assertEquals(1, gpWithOp.operands().size());
+
+        var gpBare = assertInstanceOf(GphaseCall.class, program.statements().get(5));
+        assertTrue(gpBare.operands().isEmpty());
+
+        assertInstanceOf(Barrier.class, program.statements().get(7));
+        assertEquals(2, assertInstanceOf(Barrier.class, program.statements().get(8)).operands().size());
+        assertTrue(assertInstanceOf(Delay.class, program.statements().get(9)).operands().isEmpty());
+        assertEquals(1, assertInstanceOf(Nop.class, program.statements().get(12)).operands().size());
+        assertTrue(assertInstanceOf(BoxStatement.class, program.statements().get(13)).duration().isPresent());
+
+        var ifStmt = assertInstanceOf(IfStatement.class, program.statements().get(14));
+        assertTrue(ifStmt.elseBranch().isPresent());
+
+        assertInstanceOf(ForIterable.Set.class, assertInstanceOf(ForStatement.class, program.statements().get(15)).iterable());
+        assertInstanceOf(ForIterable.Range.class, assertInstanceOf(ForStatement.class, program.statements().get(16)).iterable());
+        var threePart = assertInstanceOf(ForIterable.Range.class, assertInstanceOf(ForStatement.class, program.statements().get(17)).iterable()).range();
+        assertTrue(threePart.step().isPresent());
+        assertInstanceOf(ForIterable.Expr.class, assertInstanceOf(ForStatement.class, program.statements().get(18)).iterable());
+
+        var measureStmt = assertInstanceOf(ExpressionStatement.class, program.statements().get(21));
+        assertInstanceOf(Expression.Measure.class, measureStmt.expression());
+
+        var qCallAssign = assertInstanceOf(Assignment.class, program.statements().get(23));
+        assertInstanceOf(Expression.QuantumCall.class, qCallAssign.value());
+
+        assertEquals(AssignmentOperator.POW_ASSIGN, assertInstanceOf(Assignment.class, program.statements().get(35)).operator());
+
+        var castStmt = assertInstanceOf(ExpressionStatement.class, program.statements().get(36));
+        assertInstanceOf(Expression.Binary.class, castStmt.expression());
+
+        var fnIdxStmt = assertInstanceOf(ExpressionStatement.class, program.statements().get(37));
+        assertInstanceOf(Expression.Index.class, fnIdxStmt.expression());
+
+        var callIndexed = assertInstanceOf(GateCall.class, program.statements().get(38));
+        assertEquals("a", callIndexed.name());
+        assertTrue(callIndexed.duration().isPresent());
     }
 
     @Test
-    void bundledQelib1ResourceParsesCleanly() throws IOException {
-        try (var stream = QasmParser.class.getResourceAsStream("/stdlib/qelib1.inc")) {
+    void parsesAllRemainingDisambiguationsAndReturns() {
+        var program = parseSource("""
+                fn(1)[10ns] q[0];
+                end;
+                return h q[0];
+                return;
+                """);
+        var gateCall = assertInstanceOf(GateCall.class, program.statements().get(0));
+        assertEquals("fn", gateCall.name());
+        assertEquals(1, gateCall.arguments().size());
+        assertTrue(gateCall.duration().isPresent());
+        assertInstanceOf(EndStatement.class, program.statements().get(1));
+        var retQCall = assertInstanceOf(ReturnStatement.class, program.statements().get(2));
+        assertInstanceOf(Expression.QuantumCall.class, retQCall.value().orElseThrow());
+        var retEmpty = assertInstanceOf(ReturnStatement.class, program.statements().get(3));
+        assertTrue(retEmpty.value().isEmpty());
+    }
+
+    @Test
+    void bundledStdgatesResourceParsesCleanly() throws IOException {
+        try (var stream = QasmParser.class.getResourceAsStream("/stdlib/stdgates.inc")) {
             assertNotNull(stream);
-            var qelibSource = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            var program = parseSource(qelibSource);
+            var stdgatesSource = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            var program = parseSource(stdgatesSource);
 
             assertEquals(Optional.empty(), program.version());
             assertFalse(program.statements().isEmpty());
@@ -650,24 +445,98 @@ class ParserTest {
             var gateNames = program.statements().stream()
                     .map(s -> ((GateDeclaration) s).name())
                     .collect(Collectors.toSet());
-            var expectedGates = Set.of("u3", "u2", "u1", "cx", "h", "x", "y", "z", "rx", "ry", "rz", "ccx");
+            var expectedGates = Set.of(
+                    "p", "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx",
+                    "rx", "ry", "rz", "cx", "cy", "cz", "cp", "crx", "cry", "crz",
+                    "ch", "swap", "ccx", "cswap", "cu", "CX", "phase", "cphase", "id",
+                    "u1", "u2", "u3"
+            );
             assertTrue(gateNames.containsAll(expectedGates));
         }
     }
 
     @Test
-    void parserPreservesCustomSourceNameOnAstAndErrors() {
-        var program = parser.parse(lexer.tokenize("OPENQASM 2.0;\nU(pi/2, 0, 0) q[0];", "bell.qasm"));
-        assertEquals("bell.qasm", program.span().source());
-        var uOp = (UOperation) program.statements().getFirst();
-        assertEquals("bell.qasm", uOp.span().source());
-        assertEquals("bell.qasm", uOp.theta().span().source());
+    void rejectsLegacyOpenQasm2AndInvalidSyntaxWithAccurateSpans() {
+        for (var legacy : List.of(
+                "OPENQASM 3.0;\nqreg q[1];",
+                "OPENQASM 3.0;\ncreg c[1];",
+                "OPENQASM 3.0;\nopaque g a;",
+                "OPENQASM 3.0;\nmeasure q -> c;"
+        )) {
+            assertThrows(QasmParserException.class, () -> parseSource(legacy));
+        }
+
+        var malformedHeader = assertThrows(QasmParserException.class, () -> parseSource("OPENQASM;"));
+        assertEquals(new SourceSpan(1, 9, 8, 1), malformedHeader.getSpan());
+
+        var headerAfterStatement = assertThrows(QasmParserException.class, () -> parseSource("qubit q;\nOPENQASM 3.0;"));
+        assertEquals(new SourceSpan(2, 1, 9, 8), headerAfterStatement.getSpan());
+
+        var missingSemi = assertThrows(QasmParserException.class, () -> parseSource("OPENQASM 3.0;\nqubit q\nbit c;"));
+        assertEquals(new SourceSpan(3, 1, 22, 3), missingSemi.getSpan());
+
+        for (var unclosed : List.of(
+                "gate g a { x a;",
+                "def f() { return;",
+                "box { x q;",
+                "switch (1) { case 0 { x q; }",
+                "if (true) { x q;"
+        )) {
+            assertThrows(QasmParserException.class, () -> parseSource(unclosed));
+        }
+
+        var nonFinite = assertThrows(QasmParserException.class, () -> parseSource("float f = 1e999;"));
+        assertEquals(new SourceSpan(1, 11, 10, 5), nonFinite.getSpan());
+
+        for (var badAnnotation : List.of("@tag }", "@tag pragma x", "@tag")) {
+            assertThrows(QasmParserException.class, () -> parseSource(badAnnotation));
+        }
+
+        assertThrows(NullPointerException.class, () -> parser.parse((Stream<QasmToken>) null));
+    }
+
+    @Test
+    void parsesFromBufferedReaderAndPreservesSourceNames() {
+        var source = "OPENQASM 3.0;\nqubit[2] q;\nh q[0];";
+        var fromString = parser.parse(lexer.tokenize(source, "bell.qasm"));
+        var fromReader = parser.parse(lexer.tokenize(new StringReader(source), "bell.qasm"));
+
+        assertEquals(fromString, fromReader);
+        assertEquals("bell.qasm", fromString.span().source());
 
         var ex = assertThrows(
                 QasmParserException.class,
-                () -> parser.parse(lexer.tokenize("qreg q[1]", "bell.qasm"))
+                () -> parser.parse(lexer.tokenize("OPENQASM 3.0;\nqubit q", "bell.qasm"))
         );
         assertEquals("bell.qasm", ex.getSource());
-        assertEquals("bell.qasm", ex.getSpan().source());
+        assertEquals(new SourceSpan("bell.qasm", 2, 8, 21, 0), ex.getSpan());
+    }
+
+    private Expression stripSpans(Expression expr) {
+        return switch (expr) {
+            case Expression.IntLiteral(var value, _) -> new Expression.IntLiteral(value, DUMMY_SPAN);
+            case Expression.FloatLiteral(var value, _) -> new Expression.FloatLiteral(value, DUMMY_SPAN);
+            case Expression.ImaginaryLiteral(var value, _) -> new Expression.ImaginaryLiteral(value, DUMMY_SPAN);
+            case Expression.BooleanLiteral(var value, _) -> new Expression.BooleanLiteral(value, DUMMY_SPAN);
+            case Expression.BitstringLiteral(var value, _) -> new Expression.BitstringLiteral(value, DUMMY_SPAN);
+            case Expression.TimingLiteral(var value, var unit, _) -> new Expression.TimingLiteral(value, unit, DUMMY_SPAN);
+            case Expression.HardwareQubit(var value, _) -> new Expression.HardwareQubit(value, DUMMY_SPAN);
+            case Expression.Identifier(var name, _) -> new Expression.Identifier(name, DUMMY_SPAN);
+            case Expression.Unary(var op, var operand, _) -> new Expression.Unary(op, stripSpans(operand), DUMMY_SPAN);
+            case Expression.Binary(var op, var left, var right, _) ->
+                    new Expression.Binary(op, stripSpans(left), stripSpans(right), DUMMY_SPAN);
+            case Expression.Index(var target, var idx, _) ->
+                    new Expression.Index(stripSpans(target), idx, DUMMY_SPAN);
+            case Expression.FunctionCall(var name, var args, _) ->
+                    new Expression.FunctionCall(name, args.stream().map(this::stripSpans).toList(), DUMMY_SPAN);
+            case Expression.Cast(var type, var operand, _) ->
+                    new Expression.Cast(type, stripSpans(operand), DUMMY_SPAN);
+            case Expression.DurationOf(var body, _) -> new Expression.DurationOf(body, DUMMY_SPAN);
+            case Expression.ArrayLiteral(var elements, _) ->
+                    new Expression.ArrayLiteral(elements.stream().map(this::stripSpans).toList(), DUMMY_SPAN);
+            case Expression.Measure(var operand, _) -> new Expression.Measure(operand, DUMMY_SPAN);
+            case Expression.QuantumCall(var name, var args, var ops, _) ->
+                    new Expression.QuantumCall(name, args.stream().map(this::stripSpans).toList(), ops, DUMMY_SPAN);
+        };
     }
 }

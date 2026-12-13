@@ -132,6 +132,6 @@ public class Main {
         stream.println("  --lex       Print lexer token stream");
         stream.println("  --parse     Print parsed AST");
         stream.println("  -h, --help  Show this help message");
-        stream.println("  [file]      Input OpenQASM 2.0 file (reads from stdin if omitted or '-')");
+        stream.println("  [file]      Input OpenQASM 3.0 file (reads from stdin if omitted or '-')");
     }
 }

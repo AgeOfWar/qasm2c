@@ -19,7 +19,7 @@ public class IncludeMerger {
             active.add(program.span().source());
         }
         mergeStatements(program.statements(), includes, merged, active);
-        return new QasmAst.Program(program.version(), merged, program.span());
+        return new QasmAst.Program(program.version(), List.copyOf(merged), program.span());
     }
 
     private void mergeStatements(

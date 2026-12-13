@@ -1,5 +1,7 @@
 package it.unito.qasm2c.lexer;
 
+import it.unito.qasm2c.lexer.QasmTokenKind.IntBase;
+import it.unito.qasm2c.lexer.QasmTokenKind.TimeUnit;
 import it.unito.qasm2c.source.SourceSpan;
 import org.junit.jupiter.api.Test;
 
@@ -8,10 +10,13 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QasmLexerTest {
     private final QasmLexer lexer = new QasmLexer();
@@ -21,29 +26,93 @@ class QasmLexerTest {
     }
 
     @Test
-    void emptyAndWhitespaceOnlyInputsProduceOnlyEof() {
+    void emptyWhitespaceAndCommentsProduceOnlyEof() {
         assertEquals(List.of(new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(1, 1, 0, 0))), lexer.tokenize("").toList());
         assertEquals(List.of(new QasmTokenKind.Eof()), kinds("   \t\r\n  \n "));
-        assertEquals(List.of(new QasmTokenKind.Eof()), kinds("// only a comment\n  // another comment"));
+        assertEquals(List.of(new QasmTokenKind.Eof()), kinds("// line comment\n/* block comment */ /**/"));
+        assertEquals(List.of(new QasmTokenKind.Eof()), kinds("/* multi\r\n * line\n comment */\n// trailing"));
     }
 
     @Test
-    void keywordsAndCaseSensitivity() {
-        String source = "OPENQASM include qreg creg gate opaque measure reset barrier if openqasm If";
+    void allKeywordsAndCaseSensitivity() {
+        var source = "OPENQASM 3.0; include \"a\"; defcalgrammar \"g\"; def gate extern box let "
+                + "break continue if else end return for while in switch case default nop "
+                + "input output const readonly mutable qubit bool bit int uint float angle complex array void duration stretch "
+                + "gphase inv pow ctrl negctrl durationof delay reset measure barrier im pragma\n"
+                + "cal {} defcal x $0 {} "
+                + "openqasm If qreg creg opaque";
+
         assertEquals(
                 List.of(
                         new QasmTokenKind.OpenQasm(),
+                        new QasmTokenKind.VersionSpecifier("3.0"),
+                        new QasmTokenKind.Semicolon(),
                         new QasmTokenKind.Include(),
-                        new QasmTokenKind.Qreg(),
-                        new QasmTokenKind.Creg(),
+                        new QasmTokenKind.StringLiteral("a"),
+                        new QasmTokenKind.Semicolon(),
+                        new QasmTokenKind.DefcalGrammar(),
+                        new QasmTokenKind.StringLiteral("g"),
+                        new QasmTokenKind.Semicolon(),
+                        new QasmTokenKind.Def(),
                         new QasmTokenKind.Gate(),
-                        new QasmTokenKind.Opaque(),
-                        new QasmTokenKind.Measure(),
-                        new QasmTokenKind.Reset(),
-                        new QasmTokenKind.Barrier(),
+                        new QasmTokenKind.Extern(),
+                        new QasmTokenKind.Box(),
+                        new QasmTokenKind.Let(),
+                        new QasmTokenKind.Break(),
+                        new QasmTokenKind.Continue(),
                         new QasmTokenKind.If(),
+                        new QasmTokenKind.Else(),
+                        new QasmTokenKind.End(),
+                        new QasmTokenKind.Return(),
+                        new QasmTokenKind.For(),
+                        new QasmTokenKind.While(),
+                        new QasmTokenKind.In(),
+                        new QasmTokenKind.Switch(),
+                        new QasmTokenKind.Case(),
+                        new QasmTokenKind.Default(),
+                        new QasmTokenKind.Nop(),
+                        new QasmTokenKind.Input(),
+                        new QasmTokenKind.Output(),
+                        new QasmTokenKind.Const(),
+                        new QasmTokenKind.Readonly(),
+                        new QasmTokenKind.Mutable(),
+                        new QasmTokenKind.Qubit(),
+                        new QasmTokenKind.Bool(),
+                        new QasmTokenKind.Bit(),
+                        new QasmTokenKind.Int(),
+                        new QasmTokenKind.Uint(),
+                        new QasmTokenKind.Float(),
+                        new QasmTokenKind.Angle(),
+                        new QasmTokenKind.Complex(),
+                        new QasmTokenKind.Array(),
+                        new QasmTokenKind.Void(),
+                        new QasmTokenKind.Duration(),
+                        new QasmTokenKind.Stretch(),
+                        new QasmTokenKind.Gphase(),
+                        new QasmTokenKind.Inv(),
+                        new QasmTokenKind.Pow(),
+                        new QasmTokenKind.Ctrl(),
+                        new QasmTokenKind.Negctrl(),
+                        new QasmTokenKind.DurationOf(),
+                        new QasmTokenKind.Delay(),
+                        new QasmTokenKind.Reset(),
+                        new QasmTokenKind.Measure(),
+                        new QasmTokenKind.Barrier(),
+                        new QasmTokenKind.Imag(),
+                        new QasmTokenKind.Pragma(),
+                        new QasmTokenKind.Cal(),
+                        new QasmTokenKind.LBrace(),
+                        new QasmTokenKind.RBrace(),
+                        new QasmTokenKind.Defcal(),
+                        new QasmTokenKind.Identifier("x"),
+                        new QasmTokenKind.HardwareQubit("$0"),
+                        new QasmTokenKind.LBrace(),
+                        new QasmTokenKind.RBrace(),
                         new QasmTokenKind.Identifier("openqasm"),
                         new QasmTokenKind.Identifier("If"),
+                        new QasmTokenKind.Identifier("qreg"),
+                        new QasmTokenKind.Identifier("creg"),
+                        new QasmTokenKind.Identifier("opaque"),
                         new QasmTokenKind.Eof()
                 ),
                 kinds(source)
@@ -51,21 +120,22 @@ class QasmLexerTest {
     }
 
     @Test
-    void identifiersIncludingBuiltins() {
-        String source = "U CX pi sin cos tan exp ln sqrt q0_1 MyGate_2";
+    void identifiersIncludingUnderscoreAndUnicode() {
+        var source = "U CX pi sin _tmp _q0 MyGate_2 π θ λ φ γ";
         assertEquals(
                 List.of(
                         new QasmTokenKind.Identifier("U"),
                         new QasmTokenKind.Identifier("CX"),
                         new QasmTokenKind.Identifier("pi"),
                         new QasmTokenKind.Identifier("sin"),
-                        new QasmTokenKind.Identifier("cos"),
-                        new QasmTokenKind.Identifier("tan"),
-                        new QasmTokenKind.Identifier("exp"),
-                        new QasmTokenKind.Identifier("ln"),
-                        new QasmTokenKind.Identifier("sqrt"),
-                        new QasmTokenKind.Identifier("q0_1"),
+                        new QasmTokenKind.Identifier("_tmp"),
+                        new QasmTokenKind.Identifier("_q0"),
                         new QasmTokenKind.Identifier("MyGate_2"),
+                        new QasmTokenKind.Identifier("π"),
+                        new QasmTokenKind.Identifier("θ"),
+                        new QasmTokenKind.Identifier("λ"),
+                        new QasmTokenKind.Identifier("φ"),
+                        new QasmTokenKind.Identifier("γ"),
                         new QasmTokenKind.Eof()
                 ),
                 kinds(source)
@@ -73,30 +143,60 @@ class QasmLexerTest {
     }
 
     @Test
-    void delimitersOperatorsAndDisambiguation() {
-        String source = "; , ( ) [ ] { } -> == + - * / ^ -a a/b";
+    void delimitersAndAllOperatorsWithMaximalMunch() {
+        var source = "( ) [ ] { } : ; . , @ "
+                + "= -> + ++ - * ** / % | || & && ^ ~ ! "
+                + "== != < <= > >= << >> "
+                + "+= -= *= /= %= &= |= ^= <<= >>= **=";
+
         assertEquals(
                 List.of(
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Comma(),
                         new QasmTokenKind.LParen(),
                         new QasmTokenKind.RParen(),
                         new QasmTokenKind.LBracket(),
                         new QasmTokenKind.RBracket(),
                         new QasmTokenKind.LBrace(),
                         new QasmTokenKind.RBrace(),
+                        new QasmTokenKind.Colon(),
+                        new QasmTokenKind.Semicolon(),
+                        new QasmTokenKind.Dot(),
+                        new QasmTokenKind.Comma(),
+                        new QasmTokenKind.At(),
+                        new QasmTokenKind.Equal(),
                         new QasmTokenKind.Arrow(),
-                        new QasmTokenKind.EqualEqual(),
                         new QasmTokenKind.Plus(),
+                        new QasmTokenKind.PlusPlus(),
                         new QasmTokenKind.Minus(),
                         new QasmTokenKind.Star(),
+                        new QasmTokenKind.StarStar(),
                         new QasmTokenKind.Slash(),
+                        new QasmTokenKind.Percent(),
+                        new QasmTokenKind.Pipe(),
+                        new QasmTokenKind.PipePipe(),
+                        new QasmTokenKind.Amp(),
+                        new QasmTokenKind.AmpAmp(),
                         new QasmTokenKind.Caret(),
-                        new QasmTokenKind.Minus(),
-                        new QasmTokenKind.Identifier("a"),
-                        new QasmTokenKind.Identifier("a"),
-                        new QasmTokenKind.Slash(),
-                        new QasmTokenKind.Identifier("b"),
+                        new QasmTokenKind.Tilde(),
+                        new QasmTokenKind.Bang(),
+                        new QasmTokenKind.EqualEqual(),
+                        new QasmTokenKind.BangEqual(),
+                        new QasmTokenKind.Less(),
+                        new QasmTokenKind.LessEqual(),
+                        new QasmTokenKind.Greater(),
+                        new QasmTokenKind.GreaterEqual(),
+                        new QasmTokenKind.ShiftLeft(),
+                        new QasmTokenKind.ShiftRight(),
+                        new QasmTokenKind.PlusEqual(),
+                        new QasmTokenKind.MinusEqual(),
+                        new QasmTokenKind.StarEqual(),
+                        new QasmTokenKind.SlashEqual(),
+                        new QasmTokenKind.PercentEqual(),
+                        new QasmTokenKind.AmpEqual(),
+                        new QasmTokenKind.PipeEqual(),
+                        new QasmTokenKind.CaretEqual(),
+                        new QasmTokenKind.ShiftLeftEqual(),
+                        new QasmTokenKind.ShiftRightEqual(),
+                        new QasmTokenKind.StarStarEqual(),
                         new QasmTokenKind.Eof()
                 ),
                 kinds(source)
@@ -104,18 +204,133 @@ class QasmLexerTest {
     }
 
     @Test
-    void commentsWithLfCrlfAndEof() {
-        String source = "// first comment\r\n"
-                + "qreg q[2]; // inline comment\r\n"
-                + "// second comment\n"
-                + "// third comment without newline";
+    void integerFloatImaginaryAndTimingLiterals() {
+        var source = "0 007 1_000_000 0b10_1 0B01 0o7_5 0x1a_F 0XDEAD_BEEF "
+                + "2.0 .5 1. 1_2.3_4e-2 1.e-3 "
+                + "3im 2.5 im 3 imag 3\nim "
+                + "10dt 10 ns 2.5us 5µs 1ms 4s 10 switch 10 s1 10\nns";
+
         assertEquals(
                 List.of(
-                        new QasmTokenKind.Qreg(),
-                        new QasmTokenKind.Identifier("q"),
+                        new QasmTokenKind.IntLiteral("0", IntBase.DECIMAL),
+                        new QasmTokenKind.IntLiteral("007", IntBase.DECIMAL),
+                        new QasmTokenKind.IntLiteral("1000000", IntBase.DECIMAL),
+                        new QasmTokenKind.IntLiteral("101", IntBase.BINARY),
+                        new QasmTokenKind.IntLiteral("01", IntBase.BINARY),
+                        new QasmTokenKind.IntLiteral("75", IntBase.OCTAL),
+                        new QasmTokenKind.IntLiteral("1aF", IntBase.HEX),
+                        new QasmTokenKind.IntLiteral("DEADBEEF", IntBase.HEX),
+                        new QasmTokenKind.FloatLiteral("2.0"),
+                        new QasmTokenKind.FloatLiteral(".5"),
+                        new QasmTokenKind.FloatLiteral("1."),
+                        new QasmTokenKind.FloatLiteral("12.34e-2"),
+                        new QasmTokenKind.FloatLiteral("1.e-3"),
+                        new QasmTokenKind.ImaginaryLiteral("3"),
+                        new QasmTokenKind.ImaginaryLiteral("2.5"),
+                        new QasmTokenKind.IntLiteral("3", IntBase.DECIMAL),
+                        new QasmTokenKind.Identifier("imag"),
+                        new QasmTokenKind.IntLiteral("3", IntBase.DECIMAL),
+                        new QasmTokenKind.Imag(),
+                        new QasmTokenKind.TimingLiteral("10", TimeUnit.DT),
+                        new QasmTokenKind.TimingLiteral("10", TimeUnit.NS),
+                        new QasmTokenKind.TimingLiteral("2.5", TimeUnit.US),
+                        new QasmTokenKind.TimingLiteral("5", TimeUnit.US),
+                        new QasmTokenKind.TimingLiteral("1", TimeUnit.MS),
+                        new QasmTokenKind.TimingLiteral("4", TimeUnit.S),
+                        new QasmTokenKind.IntLiteral("10", IntBase.DECIMAL),
+                        new QasmTokenKind.Switch(),
+                        new QasmTokenKind.IntLiteral("10", IntBase.DECIMAL),
+                        new QasmTokenKind.Identifier("s1"),
+                        new QasmTokenKind.IntLiteral("10", IntBase.DECIMAL),
+                        new QasmTokenKind.Identifier("ns"),
+                        new QasmTokenKind.Eof()
+                ),
+                kinds(source)
+        );
+    }
+
+    @Test
+    void booleanBitstringAndHardwareQubitLiterals() {
+        var source = "true false \"0\" \"1010\" \"01_10\" $0 $42";
+        assertEquals(
+                List.of(
+                        new QasmTokenKind.BooleanLiteral(true),
+                        new QasmTokenKind.BooleanLiteral(false),
+                        new QasmTokenKind.BitstringLiteral("0"),
+                        new QasmTokenKind.BitstringLiteral("1010"),
+                        new QasmTokenKind.BitstringLiteral("0110"),
+                        new QasmTokenKind.HardwareQubit("$0"),
+                        new QasmTokenKind.HardwareQubit("$42"),
+                        new QasmTokenKind.Eof()
+                ),
+                kinds(source)
+        );
+    }
+
+    @Test
+    void specialModesVersionIncludePragmaAnnotationsAndCalibrationBlocks() {
+        var source = """
+                OPENQASM 3;
+                OPENQASM ;
+                include 'custom\\dir/lib.inc';
+                defcalgrammar "openpulse";
+                #pragma target backend --opt
+                pragma hint 123
+                @qos.keep
+                @circuit.schedule asap
+                array[int[32], #dim=2] arr;
+                cal {
+                    if (true) { play(ch, wf); }
+                }
+                defcal x $0 { play(drive, p); }
+                qubit q;
+                """;
+
+        assertEquals(
+                List.of(
+                        new QasmTokenKind.OpenQasm(),
+                        new QasmTokenKind.VersionSpecifier("3"),
+                        new QasmTokenKind.Semicolon(),
+                        new QasmTokenKind.OpenQasm(),
+                        new QasmTokenKind.Semicolon(),
+                        new QasmTokenKind.Include(),
+                        new QasmTokenKind.StringLiteral("custom\\dir/lib.inc"),
+                        new QasmTokenKind.Semicolon(),
+                        new QasmTokenKind.DefcalGrammar(),
+                        new QasmTokenKind.StringLiteral("openpulse"),
+                        new QasmTokenKind.Semicolon(),
+                        new QasmTokenKind.Pragma(),
+                        new QasmTokenKind.RemainingLineContent("target backend --opt"),
+                        new QasmTokenKind.Pragma(),
+                        new QasmTokenKind.RemainingLineContent("hint 123"),
+                        new QasmTokenKind.AnnotationKeyword("qos.keep"),
+                        new QasmTokenKind.AnnotationKeyword("circuit.schedule"),
+                        new QasmTokenKind.RemainingLineContent("asap"),
+                        new QasmTokenKind.Array(),
                         new QasmTokenKind.LBracket(),
-                        new QasmTokenKind.IntLiteral("2"),
+                        new QasmTokenKind.Int(),
+                        new QasmTokenKind.LBracket(),
+                        new QasmTokenKind.IntLiteral("32", IntBase.DECIMAL),
                         new QasmTokenKind.RBracket(),
+                        new QasmTokenKind.Comma(),
+                        new QasmTokenKind.Dim(),
+                        new QasmTokenKind.Equal(),
+                        new QasmTokenKind.IntLiteral("2", IntBase.DECIMAL),
+                        new QasmTokenKind.RBracket(),
+                        new QasmTokenKind.Identifier("arr"),
+                        new QasmTokenKind.Semicolon(),
+                        new QasmTokenKind.Cal(),
+                        new QasmTokenKind.LBrace(),
+                        new QasmTokenKind.CalibrationBlock("\n    if (true) { play(ch, wf); }\n"),
+                        new QasmTokenKind.RBrace(),
+                        new QasmTokenKind.Defcal(),
+                        new QasmTokenKind.Identifier("x"),
+                        new QasmTokenKind.HardwareQubit("$0"),
+                        new QasmTokenKind.LBrace(),
+                        new QasmTokenKind.CalibrationBlock(" play(drive, p); "),
+                        new QasmTokenKind.RBrace(),
+                        new QasmTokenKind.Qubit(),
+                        new QasmTokenKind.Identifier("q"),
                         new QasmTokenKind.Semicolon(),
                         new QasmTokenKind.Eof()
                 ),
@@ -124,95 +339,46 @@ class QasmLexerTest {
     }
 
     @Test
-    void integerLiteralsKeepExactLexeme() {
-        String source = "0 1 42 18446744073709551615";
-        assertEquals(
-                List.of(
-                        new QasmTokenKind.IntLiteral("0"),
-                        new QasmTokenKind.IntLiteral("1"),
-                        new QasmTokenKind.IntLiteral("42"),
-                        new QasmTokenKind.IntLiteral("18446744073709551615"),
-                        new QasmTokenKind.Eof()
-                ),
-                kinds(source)
-        );
-    }
+    void bundledStdgatesResourceTokenizesCleanly() throws IOException {
+        try (var stream = QasmLexer.class.getResourceAsStream("/stdlib/stdgates.inc")) {
+            assertNotNull(stream);
+            var stdgatesSource = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            var tokenKinds = kinds(stdgatesSource);
 
-    @Test
-    void realLiteralsKeepExactLexeme() {
-        String source = "2.0 0.5 .5 1. 1e5 1E-5 3.14e+2 .25E2 0.0 1.e-3";
-        assertEquals(
-                List.of(
-                        new QasmTokenKind.RealLiteral("2.0"),
-                        new QasmTokenKind.RealLiteral("0.5"),
-                        new QasmTokenKind.RealLiteral(".5"),
-                        new QasmTokenKind.RealLiteral("1."),
-                        new QasmTokenKind.RealLiteral("1e5"),
-                        new QasmTokenKind.RealLiteral("1E-5"),
-                        new QasmTokenKind.RealLiteral("3.14e+2"),
-                        new QasmTokenKind.RealLiteral(".25E2"),
-                        new QasmTokenKind.RealLiteral("0.0"),
-                        new QasmTokenKind.RealLiteral("1.e-3"),
-                        new QasmTokenKind.Eof()
-                ),
-                kinds(source)
-        );
-    }
-
-    @Test
-    void stringLiteralsPreserveRawLexemeAndDecodedValue() {
-        String source = "\"qelib1.inc\" \"\" \"a\\\"b\\\\c\\nd\\te\\rf\"";
-        assertEquals(
-                List.of(
-                        new QasmToken(
-                                new QasmTokenKind.StringLiteral("qelib1.inc"),
-                                "\"qelib1.inc\"",
-                                new SourceSpan(1, 1, 0, 12)
-                        ),
-                        new QasmToken(
-                                new QasmTokenKind.StringLiteral(""),
-                                "\"\"",
-                                new SourceSpan(1, 14, 13, 2)
-                        ),
-                        new QasmToken(
-                                new QasmTokenKind.StringLiteral("a\"b\\c\nd\te\rf"),
-                                "\"a\\\"b\\\\c\\nd\\te\\rf\"",
-                                new SourceSpan(1, 17, 16, 18)
-                        ),
-                        new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(1, 35, 34, 0))
-                ),
-                lexer.tokenize(source).toList()
-        );
+            assertTrue(tokenKinds.contains(new QasmTokenKind.Gate()));
+            assertTrue(tokenKinds.contains(new QasmTokenKind.Gphase()));
+            assertTrue(tokenKinds.contains(new QasmTokenKind.Ctrl()));
+            assertTrue(tokenKinds.contains(new QasmTokenKind.Pow()));
+            assertTrue(tokenKinds.contains(new QasmTokenKind.Inv()));
+            assertTrue(tokenKinds.contains(new QasmTokenKind.At()));
+            assertTrue(tokenKinds.contains(new QasmTokenKind.Identifier("λ")));
+            assertTrue(tokenKinds.contains(new QasmTokenKind.Identifier("π")));
+            assertEquals(new QasmTokenKind.Eof(), tokenKinds.getLast());
+        }
     }
 
     @Test
     void spansAndLexemesAcrossMultilineInput() {
-        String source = "OPENQASM 2.0;\r\n"
-                + "// comment\n"
-                + "  if (c == 1) measure q->c / 2 - 1;";
+        var source = "OPENQASM 3.0;\r\n"
+                + "/* block\n"
+                + "   comment */ @tag arg\n"
+                + "  delay[10 us] $0;";
 
         var tokens = lexer.tokenize(source).toList();
         assertEquals(
                 List.of(
                         new QasmToken(new QasmTokenKind.OpenQasm(), "OPENQASM", new SourceSpan(1, 1, 0, 8)),
-                        new QasmToken(new QasmTokenKind.RealLiteral("2.0"), "2.0", new SourceSpan(1, 10, 9, 3)),
+                        new QasmToken(new QasmTokenKind.VersionSpecifier("3.0"), "3.0", new SourceSpan(1, 10, 9, 3)),
                         new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(1, 13, 12, 1)),
-                        new QasmToken(new QasmTokenKind.If(), "if", new SourceSpan(3, 3, 28, 2)),
-                        new QasmToken(new QasmTokenKind.LParen(), "(", new SourceSpan(3, 6, 31, 1)),
-                        new QasmToken(new QasmTokenKind.Identifier("c"), "c", new SourceSpan(3, 7, 32, 1)),
-                        new QasmToken(new QasmTokenKind.EqualEqual(), "==", new SourceSpan(3, 9, 34, 2)),
-                        new QasmToken(new QasmTokenKind.IntLiteral("1"), "1", new SourceSpan(3, 12, 37, 1)),
-                        new QasmToken(new QasmTokenKind.RParen(), ")", new SourceSpan(3, 13, 38, 1)),
-                        new QasmToken(new QasmTokenKind.Measure(), "measure", new SourceSpan(3, 15, 40, 7)),
-                        new QasmToken(new QasmTokenKind.Identifier("q"), "q", new SourceSpan(3, 23, 48, 1)),
-                        new QasmToken(new QasmTokenKind.Arrow(), "->", new SourceSpan(3, 24, 49, 2)),
-                        new QasmToken(new QasmTokenKind.Identifier("c"), "c", new SourceSpan(3, 26, 51, 1)),
-                        new QasmToken(new QasmTokenKind.Slash(), "/", new SourceSpan(3, 28, 53, 1)),
-                        new QasmToken(new QasmTokenKind.IntLiteral("2"), "2", new SourceSpan(3, 30, 55, 1)),
-                        new QasmToken(new QasmTokenKind.Minus(), "-", new SourceSpan(3, 32, 57, 1)),
-                        new QasmToken(new QasmTokenKind.IntLiteral("1"), "1", new SourceSpan(3, 34, 59, 1)),
-                        new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(3, 35, 60, 1)),
-                        new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(3, 36, 61, 0))
+                        new QasmToken(new QasmTokenKind.AnnotationKeyword("tag"), "@tag", new SourceSpan(3, 15, 38, 4)),
+                        new QasmToken(new QasmTokenKind.RemainingLineContent("arg"), "arg", new SourceSpan(3, 20, 43, 3)),
+                        new QasmToken(new QasmTokenKind.Delay(), "delay", new SourceSpan(4, 3, 49, 5)),
+                        new QasmToken(new QasmTokenKind.LBracket(), "[", new SourceSpan(4, 8, 54, 1)),
+                        new QasmToken(new QasmTokenKind.TimingLiteral("10", TimeUnit.US), "10 us", new SourceSpan(4, 9, 55, 5)),
+                        new QasmToken(new QasmTokenKind.RBracket(), "]", new SourceSpan(4, 14, 60, 1)),
+                        new QasmToken(new QasmTokenKind.HardwareQubit("$0"), "$0", new SourceSpan(4, 16, 62, 2)),
+                        new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(4, 18, 64, 1)),
+                        new QasmToken(new QasmTokenKind.Eof(), "", new SourceSpan(4, 19, 65, 0))
                 ),
                 tokens
         );
@@ -222,149 +388,21 @@ class QasmLexerTest {
     }
 
     @Test
-    void completeOpenQasmCircuit() {
-        String circuit = """
-                OPENQASM 2.0;
-                include "qelib1.inc";
-                qreg q[2];
-                creg c[2];
-                opaque my_opaque(theta) a;
-                gate bell a, b {
-                    U(pi/2, 0, pi) a;
-                    CX a, b;
-                }
-                bell q[0], q[1];
-                barrier q;
-                measure q -> c;
-                if (c == 1) U(sin(pi/4), cos(0.5), 0) q[0];
-                reset q[1];
-                """;
-
-        assertEquals(
-                List.of(
-                        new QasmTokenKind.OpenQasm(),
-                        new QasmTokenKind.RealLiteral("2.0"),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Include(),
-                        new QasmTokenKind.StringLiteral("qelib1.inc"),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Qreg(),
-                        new QasmTokenKind.Identifier("q"),
-                        new QasmTokenKind.LBracket(),
-                        new QasmTokenKind.IntLiteral("2"),
-                        new QasmTokenKind.RBracket(),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Creg(),
-                        new QasmTokenKind.Identifier("c"),
-                        new QasmTokenKind.LBracket(),
-                        new QasmTokenKind.IntLiteral("2"),
-                        new QasmTokenKind.RBracket(),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Opaque(),
-                        new QasmTokenKind.Identifier("my_opaque"),
-                        new QasmTokenKind.LParen(),
-                        new QasmTokenKind.Identifier("theta"),
-                        new QasmTokenKind.RParen(),
-                        new QasmTokenKind.Identifier("a"),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Gate(),
-                        new QasmTokenKind.Identifier("bell"),
-                        new QasmTokenKind.Identifier("a"),
-                        new QasmTokenKind.Comma(),
-                        new QasmTokenKind.Identifier("b"),
-                        new QasmTokenKind.LBrace(),
-                        new QasmTokenKind.Identifier("U"),
-                        new QasmTokenKind.LParen(),
-                        new QasmTokenKind.Identifier("pi"),
-                        new QasmTokenKind.Slash(),
-                        new QasmTokenKind.IntLiteral("2"),
-                        new QasmTokenKind.Comma(),
-                        new QasmTokenKind.IntLiteral("0"),
-                        new QasmTokenKind.Comma(),
-                        new QasmTokenKind.Identifier("pi"),
-                        new QasmTokenKind.RParen(),
-                        new QasmTokenKind.Identifier("a"),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Identifier("CX"),
-                        new QasmTokenKind.Identifier("a"),
-                        new QasmTokenKind.Comma(),
-                        new QasmTokenKind.Identifier("b"),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.RBrace(),
-                        new QasmTokenKind.Identifier("bell"),
-                        new QasmTokenKind.Identifier("q"),
-                        new QasmTokenKind.LBracket(),
-                        new QasmTokenKind.IntLiteral("0"),
-                        new QasmTokenKind.RBracket(),
-                        new QasmTokenKind.Comma(),
-                        new QasmTokenKind.Identifier("q"),
-                        new QasmTokenKind.LBracket(),
-                        new QasmTokenKind.IntLiteral("1"),
-                        new QasmTokenKind.RBracket(),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Barrier(),
-                        new QasmTokenKind.Identifier("q"),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Measure(),
-                        new QasmTokenKind.Identifier("q"),
-                        new QasmTokenKind.Arrow(),
-                        new QasmTokenKind.Identifier("c"),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.If(),
-                        new QasmTokenKind.LParen(),
-                        new QasmTokenKind.Identifier("c"),
-                        new QasmTokenKind.EqualEqual(),
-                        new QasmTokenKind.IntLiteral("1"),
-                        new QasmTokenKind.RParen(),
-                        new QasmTokenKind.Identifier("U"),
-                        new QasmTokenKind.LParen(),
-                        new QasmTokenKind.Identifier("sin"),
-                        new QasmTokenKind.LParen(),
-                        new QasmTokenKind.Identifier("pi"),
-                        new QasmTokenKind.Slash(),
-                        new QasmTokenKind.IntLiteral("4"),
-                        new QasmTokenKind.RParen(),
-                        new QasmTokenKind.Comma(),
-                        new QasmTokenKind.Identifier("cos"),
-                        new QasmTokenKind.LParen(),
-                        new QasmTokenKind.RealLiteral("0.5"),
-                        new QasmTokenKind.RParen(),
-                        new QasmTokenKind.Comma(),
-                        new QasmTokenKind.IntLiteral("0"),
-                        new QasmTokenKind.RParen(),
-                        new QasmTokenKind.Identifier("q"),
-                        new QasmTokenKind.LBracket(),
-                        new QasmTokenKind.IntLiteral("0"),
-                        new QasmTokenKind.RBracket(),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Reset(),
-                        new QasmTokenKind.Identifier("q"),
-                        new QasmTokenKind.LBracket(),
-                        new QasmTokenKind.IntLiteral("1"),
-                        new QasmTokenKind.RBracket(),
-                        new QasmTokenKind.Semicolon(),
-                        new QasmTokenKind.Eof()
-                ),
-                kinds(circuit)
-        );
-    }
-
-    @Test
     void bufferedReaderParityAndLazyStreaming() {
-        String source = "OPENQASM 2.0;\n@";
-        List<QasmToken> prefix = lexer.tokenize(new BufferedReader(new StringReader(source)))
+        var source = "OPENQASM 3.0;\n?";
+        var prefix = lexer.tokenize(new BufferedReader(new StringReader(source)))
                 .limit(3)
                 .toList();
         assertEquals(
                 List.of(
                         new QasmToken(new QasmTokenKind.OpenQasm(), "OPENQASM", new SourceSpan(1, 1, 0, 8)),
-                        new QasmToken(new QasmTokenKind.RealLiteral("2.0"), "2.0", new SourceSpan(1, 10, 9, 3)),
+                        new QasmToken(new QasmTokenKind.VersionSpecifier("3.0"), "3.0", new SourceSpan(1, 10, 9, 3)),
                         new QasmToken(new QasmTokenKind.Semicolon(), ";", new SourceSpan(1, 13, 12, 1))
                 ),
                 prefix
         );
 
-        String valid = "qreg q[1];";
+        var valid = "OPENQASM 3.0;\nqubit[1] q;\n";
         assertEquals(
                 lexer.tokenize(valid).toList(),
                 lexer.tokenize(new BufferedReader(new StringReader(valid))).toList()
@@ -373,59 +411,75 @@ class QasmLexerTest {
 
     @Test
     void errorsReportAccurateSpan() {
-        QasmLexerException unexpected = assertThrows(
+        var unexpected = assertThrows(
                 QasmLexerException.class,
-                () -> lexer.tokenize("OPENQASM 2.0;\r\n  @").toList()
+                () -> lexer.tokenize("OPENQASM 3.0;\r\n  ?").toList()
         );
         assertEquals(new SourceSpan(2, 3, 17, 1), unexpected.getSpan());
         assertEquals(2, unexpected.getLine());
         assertEquals(3, unexpected.getColumn());
 
-        QasmLexerException singleEquals = assertThrows(
-                QasmLexerException.class,
-                () -> lexer.tokenize("if (c = 1)").toList()
-        );
-        assertEquals(new SourceSpan(1, 7, 6, 1), singleEquals.getSpan());
-
-        QasmLexerException loneDot = assertThrows(
-                QasmLexerException.class,
-                () -> lexer.tokenize(" . ").toList()
-        );
-        assertEquals(new SourceSpan(1, 2, 1, 1), loneDot.getSpan());
-
-        for (String badReal : List.of("1e", "1e+", "1.2E-")) {
-            QasmLexerException ex = assertThrows(
-                    QasmLexerException.class,
-                    () -> lexer.tokenize("x " + badReal).toList()
-            );
-            assertEquals(new SourceSpan(1, 3, 2, badReal.length()), ex.getSpan());
+        for (var badChar : List.of("?", "`", "'a'")) {
+            var ex = assertThrows(QasmLexerException.class, () -> lexer.tokenize(badChar).toList());
+            assertEquals(new SourceSpan(1, 1, 0, 1), ex.getSpan());
         }
 
-        for (String badInt : List.of("01", "00")) {
-            QasmLexerException ex = assertThrows(
-                    QasmLexerException.class,
-                    () -> lexer.tokenize("\n " + badInt).toList()
-            );
-            assertEquals(new SourceSpan(2, 2, 2, badInt.length()), ex.getSpan());
+        var badDirective = assertThrows(QasmLexerException.class, () -> lexer.tokenize("#bad").toList());
+        assertEquals(new SourceSpan(1, 1, 0, 4), badDirective.getSpan());
+
+        var emptyHardwareQubit = assertThrows(QasmLexerException.class, () -> lexer.tokenize("$ ").toList());
+        assertEquals(new SourceSpan(1, 1, 0, 1), emptyHardwareQubit.getSpan());
+
+        for (var badRadix : List.of("0b", "0b2", "0b102", "0o8", "0xG", "0x1_")) {
+            var ex = assertThrows(QasmLexerException.class, () -> lexer.tokenize(badRadix).toList());
+            assertEquals(new SourceSpan(1, 1, 0, badRadix.length()), ex.getSpan());
         }
 
-        QasmLexerException unterminatedEof = assertThrows(
-                QasmLexerException.class,
-                () -> lexer.tokenize("include \"abc").toList()
-        );
-        assertEquals(new SourceSpan(1, 9, 8, 4), unterminatedEof.getSpan());
+        for (var badUnderscore : List.of("1_", "1__0", "1_a")) {
+            assertThrows(QasmLexerException.class, () -> lexer.tokenize(badUnderscore).toList());
+        }
 
-        QasmLexerException unterminatedNewline = assertThrows(
-                QasmLexerException.class,
-                () -> lexer.tokenize("include \"abc\n\"").toList()
-        );
-        assertEquals(new SourceSpan(1, 9, 8, 4), unterminatedNewline.getSpan());
+        for (var badFloat : List.of("1e", "1e+", "1.2E-")) {
+            var ex = assertThrows(
+                    QasmLexerException.class,
+                    () -> lexer.tokenize("x " + badFloat).toList()
+            );
+            assertEquals(new SourceSpan(1, 3, 2, badFloat.length()), ex.getSpan());
+        }
 
-        QasmLexerException invalidEscape = assertThrows(
+        assertEquals(new SourceSpan(1, 1, 0, 2), assertThrows(QasmLexerException.class, () -> lexer.tokenize("\"\"").toList()).getSpan());
+        assertEquals(new SourceSpan(1, 2, 1, 1), assertThrows(QasmLexerException.class, () -> lexer.tokenize("\"abc\"").toList()).getSpan());
+        assertEquals(new SourceSpan(1, 4, 3, 1), assertThrows(QasmLexerException.class, () -> lexer.tokenize("\"01_\"").toList()).getSpan());
+        assertEquals(new SourceSpan(1, 3, 2, 1), assertThrows(QasmLexerException.class, () -> lexer.tokenize("\"0__1\"").toList()).getSpan());
+        assertEquals(new SourceSpan(1, 1, 0, 3), assertThrows(QasmLexerException.class, () -> lexer.tokenize("\"01").toList()).getSpan());
+        assertEquals(new SourceSpan(1, 1, 0, 3), assertThrows(QasmLexerException.class, () -> lexer.tokenize("\"01\n\"").toList()).getSpan());
+
+        assertEquals(new SourceSpan(1, 9, 8, 2), assertThrows(QasmLexerException.class, () -> lexer.tokenize("include \"\"").toList()).getSpan());
+        assertEquals(new SourceSpan(1, 9, 8, 4), assertThrows(QasmLexerException.class, () -> lexer.tokenize("include \"abc").toList()).getSpan());
+        assertEquals(new SourceSpan(1, 9, 8, 4), assertThrows(QasmLexerException.class, () -> lexer.tokenize("include \"abc\n\"").toList()).getSpan());
+
+        assertEquals(new SourceSpan(1, 1, 0, 6), assertThrows(QasmLexerException.class, () -> lexer.tokenize("/* abc").toList()).getSpan());
+        assertEquals(new SourceSpan(1, 1, 0, 3), assertThrows(QasmLexerException.class, () -> lexer.tokenize("/*/").toList()).getSpan());
+
+        assertEquals(new SourceSpan(1, 6, 5, 8), assertThrows(QasmLexerException.class, () -> lexer.tokenize("cal { play();").toList()).getSpan());
+    }
+
+    @Test
+    void tokenizePreservesCustomSourceName() {
+        var source = "OPENQASM 3.0;\n?";
+        var fromString = lexer.tokenize("OPENQASM 3.0;", "bell.qasm").toList();
+        var fromReader = lexer.tokenize(new StringReader("OPENQASM 3.0;"), "bell.qasm").toList();
+        assertEquals(fromString, fromReader);
+        for (var token : fromString) {
+            assertEquals("bell.qasm", token.span().source());
+        }
+
+        var ex = assertThrows(
                 QasmLexerException.class,
-                () -> lexer.tokenize("\"ab\\q\"").toList()
+                () -> lexer.tokenize(source, "bell.qasm").toList()
         );
-        assertEquals(new SourceSpan(1, 4, 3, 2), invalidEscape.getSpan());
+        assertEquals("bell.qasm", ex.getSource());
+        assertEquals("bell.qasm", ex.getSpan().source());
     }
 
     @Test
@@ -447,29 +501,11 @@ class QasmLexerTest {
     }
 
     @Test
-    void tokenizePreservesCustomSourceName() {
-        var source = "OPENQASM 2.0;\n@";
-        var fromString = lexer.tokenize("OPENQASM 2.0;", "bell.qasm").toList();
-        var fromReader = lexer.tokenize(new StringReader("OPENQASM 2.0;"), "bell.qasm").toList();
-        assertEquals(fromString, fromReader);
-        for (var token : fromString) {
-            assertEquals("bell.qasm", token.span().source());
-        }
-
-        var ex = assertThrows(
-                QasmLexerException.class,
-                () -> lexer.tokenize(source, "bell.qasm").toList()
-        );
-        assertEquals("bell.qasm", ex.getSource());
-        assertEquals("bell.qasm", ex.getSpan().source());
-    }
-
-    @Test
     void nullInputsAndReaderIoFailure() {
         assertThrows(NullPointerException.class, () -> lexer.tokenize((String) null));
         assertThrows(NullPointerException.class, () -> lexer.tokenize((BufferedReader) null));
 
-        BufferedReader failingReader = new BufferedReader(new Reader() {
+        var failingReader = new BufferedReader(new Reader() {
             @Override
             public int read(char[] cbuf, int off, int len) throws IOException {
                 throw new IOException("boom");

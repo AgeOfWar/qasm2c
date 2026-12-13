@@ -46,7 +46,7 @@ class MainTest {
     @Test
     void fileWithoutModeFlagFailsBecauseTranspilerIsNotImplemented(@TempDir Path tempDir) throws IOException {
         var file = tempDir.resolve("test.qasm");
-        Files.writeString(file, "OPENQASM 2.0;", StandardCharsets.UTF_8);
+        Files.writeString(file, "OPENQASM 3.0;", StandardCharsets.UTF_8);
 
         var result = invoke("", file.toString());
         assertEquals(1, result.exitCode());
@@ -56,12 +56,12 @@ class MainTest {
 
     @Test
     void lexOptionPrintsTokensFromStdinAndFile(@TempDir Path tempDir) throws IOException {
-        var source = "OPENQASM 2.0;";
+        var source = "OPENQASM 3.0;";
         var stdinResult = invoke(source, "--lex");
         assertEquals(0, stdinResult.exitCode());
         assertEquals("", stdinResult.stderr());
         assertTrue(stdinResult.stdout().contains("OpenQasm"));
-        assertTrue(stdinResult.stdout().contains("RealLiteral[value=2.0]"));
+        assertTrue(stdinResult.stdout().contains("VersionSpecifier[value=3.0]"));
         assertTrue(stdinResult.stdout().contains("Semicolon"));
         assertTrue(stdinResult.stdout().contains("Eof"));
         assertTrue(stdinResult.stdout().contains("source=<stdin>"));
@@ -77,12 +77,13 @@ class MainTest {
 
     @Test
     void parseOptionPrintsAstFromStdinAndFile(@TempDir Path tempDir) throws IOException {
-        var source = "OPENQASM 2.0;\nqreg q[1];";
+        var source = "OPENQASM 3.0;\nqubit[1] q;";
         var stdinResult = invoke(source, "--parse");
         assertEquals(0, stdinResult.exitCode());
         assertEquals("", stdinResult.stderr());
-        assertTrue(stdinResult.stdout().contains("Program[version=Optional[2.0]"));
-        assertTrue(stdinResult.stdout().contains("QregDeclaration[name=q, size=1,"));
+        assertTrue(stdinResult.stdout().contains("Program[version=Optional[3.0]"));
+        assertTrue(stdinResult.stdout().contains("QuantumDeclaration[type=QubitType["));
+        assertTrue(stdinResult.stdout().contains("name=q,"));
         assertTrue(stdinResult.stdout().contains("source=<stdin>"));
 
         var file = tempDir.resolve("parse.qasm");
@@ -90,7 +91,7 @@ class MainTest {
         var fileResult = invoke("", "--parse", file.toString());
         assertEquals(0, fileResult.exitCode());
         assertEquals("", fileResult.stderr());
-        assertTrue(fileResult.stdout().contains("Program[version=Optional[2.0]"));
+        assertTrue(fileResult.stdout().contains("Program[version=Optional[3.0]"));
         assertTrue(fileResult.stdout().contains("source=" + file));
     }
 
@@ -119,11 +120,11 @@ class MainTest {
         assertEquals(1, missing.exitCode());
         assertTrue(missing.stderr().contains("I/O error:"));
 
-        var lexError = invoke("OPENQASM 2.0; @", "--lex");
+        var lexError = invoke("OPENQASM 3.0; ?", "--lex");
         assertEquals(1, lexError.exitCode());
         assertTrue(lexError.stderr().contains("Lexer error:"));
 
-        var parseError = invoke("qreg q[1]", "--parse");
+        var parseError = invoke("qubit[1] q", "--parse");
         assertEquals(1, parseError.exitCode());
         assertTrue(parseError.stderr().contains("Parser error:"));
     }

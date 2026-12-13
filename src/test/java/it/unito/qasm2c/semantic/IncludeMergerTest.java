@@ -29,7 +29,7 @@ class IncludeMergerTest {
 
     @Test
     void programWithoutIncludesReturnsEqualProgram() {
-        var program = parse("OPENQASM 2.0;\nqreg q[2];\n", "main.qasm");
+        var program = parse("OPENQASM 3.0;\nqubit[2] q;\n", "main.qasm");
         assertEquals(program, merger.merge(program, Map.of()));
     }
 
@@ -39,7 +39,7 @@ class IncludeMergerTest {
         var incA = parse("include \"common.inc\";\ngate ga a { g0 a; }\n", "a.inc");
         var incB = parse("include \"common.inc\";\ngate gb a { g0 a; }\n", "b.inc");
         var main = parse(
-                "OPENQASM 2.0;\nqreg q[1];\ninclude \"a.inc\";\ninclude \"b.inc\";\nga q[0];\n",
+                "OPENQASM 3.0;\nqubit[1] q;\ninclude \"a.inc\";\ninclude \"b.inc\";\nga q[0];\n",
                 "main.qasm"
         );
 
@@ -56,15 +56,15 @@ class IncludeMergerTest {
         assertFalse(merged.statements().stream().anyMatch(s -> s instanceof QasmAst.Include));
 
         assertEquals(6, merged.statements().size());
-        var qreg = (QasmAst.QregDeclaration) merged.statements().get(0);
+        var qubitDecl = (QasmAst.QuantumDeclaration) merged.statements().get(0);
         var g0FromA = (QasmAst.GateDeclaration) merged.statements().get(1);
         var ga = (QasmAst.GateDeclaration) merged.statements().get(2);
         var g0FromB = (QasmAst.GateDeclaration) merged.statements().get(3);
         var gb = (QasmAst.GateDeclaration) merged.statements().get(4);
         var call = (QasmAst.GateCall) merged.statements().get(5);
 
-        assertEquals("q", qreg.name());
-        assertEquals("main.qasm", qreg.span().source());
+        assertEquals("q", qubitDecl.name());
+        assertEquals("main.qasm", qubitDecl.span().source());
         assertEquals(List.of("g0", "ga", "g0", "gb"), List.of(g0FromA.name(), ga.name(), g0FromB.name(), gb.name()));
         assertEquals("common.inc", g0FromA.span().source());
         assertEquals("a.inc", ga.span().source());
@@ -83,10 +83,10 @@ class IncludeMergerTest {
         );
         var mainPath = tempDir.resolve("main.qasm");
         var mainSource = """
-                OPENQASM 2.0;
-                include "qelib1.inc";
+                OPENQASM 3.0;
+                include "stdgates.inc";
                 include "custom.inc";
-                qreg q[2];
+                qubit[2] q;
                 bell q[0], q[1];
                 """;
         Files.writeString(mainPath, mainSource, StandardCharsets.UTF_8);
@@ -98,7 +98,7 @@ class IncludeMergerTest {
 
         assertFalse(merged.statements().stream().anyMatch(s -> s instanceof QasmAst.Include));
         assertTrue(merged.statements().stream()
-                .anyMatch(s -> s instanceof QasmAst.GateDeclaration g && g.name().equals("h") && g.span().source().equals("qelib1.inc")));
+                .anyMatch(s -> s instanceof QasmAst.GateDeclaration g && g.name().equals("h") && g.span().source().equals("stdgates.inc")));
         assertTrue(merged.statements().stream()
                 .anyMatch(s -> s instanceof QasmAst.GateDeclaration g && g.name().equals("bell") && g.span().source().equals("custom.inc")));
         assertTrue(merged.statements().stream()
@@ -107,12 +107,12 @@ class IncludeMergerTest {
 
     @Test
     void rejectsMissingAndCyclicIncludes() {
-        var withMissing = parse("OPENQASM 2.0;\ninclude \"missing.inc\";\n", "main.qasm");
+        var withMissing = parse("OPENQASM 3.0;\ninclude \"missing.inc\";\n", "main.qasm");
         assertThrows(IllegalArgumentException.class, () -> merger.merge(withMissing, Map.of()));
 
         var a = parse("include \"b.inc\";\n", "a.inc");
         var b = parse("include \"a.inc\";\n", "b.inc");
-        var main = parse("OPENQASM 2.0;\ninclude \"a.inc\";\n", "main.qasm");
+        var main = parse("OPENQASM 3.0;\ninclude \"a.inc\";\n", "main.qasm");
         assertThrows(
                 IllegalStateException.class,
                 () -> merger.merge(main, Map.of("main.qasm", main, "a.inc", a, "b.inc", b))

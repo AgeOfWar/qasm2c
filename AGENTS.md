@@ -1,39 +1,42 @@
 # Regole del progetto qasm2c
 
 ## Panoramica
-- Transpiler da **OpenQASM 2.0** a **C** in Java (`it.unito.qasm2c`), con build Gradle 9 (`build.gradle.kts`, `settings.gradle.kts` con Foojay) su **Java 25** e test **JUnit 5**.
-- Libreria standard OpenQASM 2.0 inclusa nel classpath in `src/main/resources/stdlib/qelib1.inc`.
-- La cartella `examples/` alla root è gitignored e contiene circuiti `.qasm` di prova.
+- Transpiler da **OpenQASM 3.0** puro a **C** in Java (`it.unito.qasm2c`), con build Gradle 9 (`build.gradle.kts`, `settings.gradle.kts` con Foojay) su **Java 25** e test **JUnit 5**.
+- Nessuna retrocompatibilità con OpenQASM 2.0 (`qreg`, `creg`, `opaque`, `measure q -> c`, `qelib1.inc` sono rifiutati).
+- Libreria standard OpenQASM 3.0 inclusa nel classpath in `src/main/resources/stdlib/stdgates.inc`.
+- La cartella `examples/` alla root è gitignored e contiene circuiti OpenQASM 3.0 di prova.
 
 ## Stile Java
 - Usa `var` per le variabili locali (inclusi i cicli `for-each`) ovunque sia possibile.
 - Evita commenti inutili nel codice (inclusi Javadoc ridondanti che descrivono ciò che è già chiaro da nomi e tipi).
 - Usa `_` per le variabili inutilizzate ove possibile.
 - **Costruttori senza I/O né side-effect**: se un componente deve leggere un primo elemento in fase di avvio, usa costruttore `private` + factory `static init(...)` (pattern usato in `QasmLexer.LexerIterator` e `QasmParser.TokenParser`).
-- **AST immutabile**: `QasmAst` usa `record` e `sealed interface`; evitare campi mutabili o `nullable` sui nodi AST. Eventuali metadati o arricchimenti per-nodo vivono in strutture esterne (es. `IdentityHashMap` per non collidere sull'uguaglianza strutturale dei `record`) o passate separate.
+- **AST immutabile**: `QasmAst` usa `record` e `sealed interface`; evitare campi mutabili o `nullable` sui nodi AST. Eventuali metadati o arricchimenti per-nodo vivono in strutture esterne (`IdentityHashMap` in `AnalyzedQasmProgram` per non collidere sull'uguaglianza strutturale dei `record`) o passate separate.
 
 ## Architettura e stato della pipeline
 - **`source`** (`SourceSpan`): `(String source, int line, int column, int offset, int length)` con `DEFAULT_SOURCE = "<input>"`, `endOffset()` e `merge(SourceSpan)` (che verifica lo stesso `source`).
-- **`lexer`** (`QasmLexer`, `QasmToken`, `QasmTokenKind`, `QasmLexerException`): stream lazy (`tokenize(Reader, source)` / `tokenize(String, source)`).
+- **`lexer`** (`QasmLexer`, `QasmToken`, `QasmTokenKind`, `QasmLexerException`): stream lazy (`tokenize(Reader, source)` / `tokenize(String, source)`) completo per OpenQASM 3.0 con lookahead buffer e modalità (`VERSION_IDENTIFIER`, `ARBITRARY_STRING`, `EAT_TO_LINE_END`, `CAL_PRELUDE`, `DEFCAL_PRELUDE`, `CAL_BLOCK`), letterali `0b`/`0o`/`0x`/decimali con `_`, `im`, unità temporali, bitstring, `$qubit`, `#dim`/`#pragma`, `@ann` e identificatori Unicode.
 - **`parser`** (`QasmParser`, `QasmAst`, `QasmAstWalker`, `QasmParserException`):
-  - Tipi annidati in `QasmAst` senza prefisso ridondante `Qasm*` (`Program`, `Statement`, `QuantumOperation`, `GateOperation`, `UnitaryOperation`, `Argument`, `Expression`, ecc.).
+  - Tipi annidati in `QasmAst` senza prefisso ridondante `Qasm*` (`Program`, `Statement`, `Type`, `GateModifier`, `GateOperand`, `IndexOperator`, `Expression`, ecc.).
   - Ogni record dell'AST termina con `SourceSpan span`.
   - `Program.version()` è `Optional<String>` (l'header `OPENQASM <version>;` è opzionale per poter parsare anche file `.inc`).
-  - `Expression.RealLiteral` usa `double`, `Expression.IntLiteral` usa `BigInteger`.
-  - `QasmAstWalker`: 4 dispatcher `walk(Program | Statement | Argument | Expression)` con `switch` esaustivi + 22 metodi `visit(...)` in overload sui nodi concreti che discendono automaticamente nei figli.
+  - Supporto sintattico completo OpenQASM 3.0 (dichiarazioni, tipi scalari/`qubit`/`array`/`complex`, `const`, `input`/`output`, `let`, `gate` con modificatori e `gphase`, `def`, `extern`, `cal`/`defcal` grezzi, `if`/`else`/`for`/`while`/`switch`/`box`, precedenza espressioni completa con lookahead/`mark`/`restore`).
+  - `QasmAstWalker`: dispatcher `walk(...)` esaustivi per `Program`, `Statement`, `Expression`, `Type`, `GateModifier`, `GateOperand`, `IndexOperator`, `IndexElement`, `ForIterable`, `SwitchCase`, `DefcalTarget`, `DefcalArgument`, `DefcalOperand`, `ArrayRefDimensions` e metodi `visit(...)` in overload sui nodi concreti che discendono automaticamente nei figli.
 - **`semantic`**:
   - `IncludeResolver` (fuori da `QasmSemanticAnalyzer` per isolare I/O e parsing ricorsivo): risolve ricorsivamente gli `Include` con rilevamento cicli tramite sentinella `null` in `includes`, supporta `Path baseDir` in `FileSystemIncludeLoader` e fallback su `/stdlib/` (`StdlibIncludeLoader`, `DefaultIncludeLoader`).
-  - `IncludeMerger`: espande la mappa degli include in un unico `QasmAst.Program` senza nodi `Include`, preservando gli `SourceSpan` originali dei singoli file.
-  - `SymbolTable`: contiene `qregs`, `cregs` e `gates` (`GateSymbol.Defined` | `GateSymbol.Opaque`). Non contiene dettagli di layout/allocazione (es. `baseQubitIndex` appartiene alla futura fase IR).
-  - `QasmSemanticException`: eccezione semantica con `SourceSpan`.
-  - `SymbolResolver`, `QasmSemanticAnalyzer`, `AnalyzedQasmProgram`: attualmente in lavorazione (a `SymbolResolver` mancano ancora nomi riservati, scope locale dei `gate`, registrazione dopo la visita del body per bloccare ricorsione, e controllo riferimenti d'uso; poi seguirà la validazione semantica non di scope).
+  - `IncludeMerger`: espande la mappa degli include in un unico `QasmAst.Program` immutabile senza nodi `Include`, preservando gli `SourceSpan` originali dei singoli file.
+  - `Symbol` e `SymbolTable`: scope lessicali con catena verso il globale e lookup dei builtin OpenQASM 3.0 (`U`, costanti `pi`/`π`/`tau`/`τ`/`euler`/`ℇ`, funzioni matematiche/bit; `CX` non è builtin ma definito in `stdgates.inc`). Nessun dettaglio di layout/IR (`baseQubitIndex` appartiene alla futura fase IR).
+  - `AstValidator` (Pass 1, solo AST): verifica versione (`3`/`3.x`), assenza di `Include` residui, vincoli strutturali (`qubit`/`gate`/`def`/`input`/`output` solo globali, body del `gate`, `break`/`continue` nei loop, `return` nelle `def`, divieto di indicizzare qubit formali nei `gate`) e rifiuto dei costrutti OpenQASM 3.0 fuori subset (`cal`, `defcal`, `defcalgrammar`, `extern`, `$qubit`, `box`, `delay`, `duration`, `stretch`, `durationof`).
+  - `SymbolResolver` (Pass 2), `AnalyzedQasmProgram`, `QasmSemanticAnalyzer`, `QasmSemanticException`: risoluzione di scope, visibilità e binding dei simboli (`AnalyzedQasmProgram` espone `globalSymbols` e `resolvedSymbols`). Seguirà `TypeChecker` (Pass 3) per la validazione semantica di arità, modificatori, mutabilità, tipi, costanti e array.
 - **Fasi future**: `ir` (lowering: allocazione qubit `0..N-1`, inlining dei `gate`, broadcasting, valutazione espressioni → `double`) e `codegen` (generazione C).
 - **CLI** (`Main`): `--lex [file]`, `--parse [file]`, `-h`/`--help`; senza `--lex`/`--parse` esce con codice `1` finché il transpiler non è implementato.
 
-## Regole semantiche OpenQASM 2.0 adottate
-- `include` ha semantica testuale diretta: i simboli sono visibili in ordine di apparizione (niente forward-reference, niente ricorsione nei `gate`, niente `#pragma once` implicito nei diamanti).
-- Unico namespace globale per `qreg`, `creg`, `gate` e `opaque`; vietato ridefinire i nomi riservati (`U`, `CX`, `pi`, `sin`, `cos`, `tan`, `exp`, `ln`, `sqrt`).
-- Scope locale non annidabile dentro `gate`: `params` distinti, `qubits` formali distinti e disgiunti da `params`; i nomi locali possono coincidere con nomi globali o di altri `gate`.
+## Regole semantiche OpenQASM 3.0 adottate
+- `include` ha semantica testuale diretta: i simboli sono visibili in ordine di apparizione (niente forward-reference, niente ricorsione nei `gate`/`def`, niente `#pragma once` implicito nei diamanti).
+- Versione accettata: `OPENQASM 3;` o `OPENQASM 3.x;` (opzionale nei file `.inc`).
+- Dichiarazioni consentite solo a scope globale: `qubit`, `gate`, `def`, `input`, `output`.
+- Builtin immutabili e non ridefinibili (`U`, costanti e funzioni builtin).
+- Scope isolato per `gate` (parametri e qubit distinti e disgiunti; accesso solo a locali, `gate` globali, `const` globali e builtin; niente indicizzazione dei qubit formali; body limitato a chiamate a gate/`gphase`/`barrier`) e per `def` (accesso solo a parametri/locali, `gate`/`def`/`const` globali e builtin).
 
 ## Comandi (Windows PowerShell)
 - Eseguire tutti i test: `.\gradlew.bat test`
