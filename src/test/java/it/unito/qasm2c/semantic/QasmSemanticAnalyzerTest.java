@@ -43,7 +43,7 @@ class QasmSemanticAnalyzerTest {
 
             for (var name : List.of("p", "x", "y", "z", "h", "s", "sdg", "t", "tdg", "sx", "rx", "ry", "rz",
                     "cx", "cy", "cz", "cp", "crx", "cry", "crz", "ch", "swap", "ccx", "cswap", "cu", "CX", "u1", "u2", "u3")) {
-                var sym = analyzed.globalSymbols().lookupLocal(name).orElseThrow();
+                var sym = analyzed.symbols().globalSymbols().lookupLocal(name).orElseThrow();
                 assertInstanceOf(GateSymbol.Defined.class, sym);
             }
         }
@@ -61,14 +61,14 @@ class QasmSemanticAnalyzerTest {
                 c = measure q;
                 """, Path.of("."));
 
-        assertInstanceOf(QubitSymbol.class, bell.globalSymbols().lookupLocal("q").orElseThrow());
-        assertInstanceOf(VariableSymbol.class, bell.globalSymbols().lookupLocal("c").orElseThrow());
+        assertInstanceOf(QubitSymbol.class, bell.symbols().globalSymbols().lookupLocal("q").orElseThrow());
+        assertInstanceOf(VariableSymbol.class, bell.symbols().globalSymbols().lookupLocal("c").orElseThrow());
         var hCall = bell.program().statements().stream()
                 .filter(s -> s instanceof QasmAst.GateCall g && g.name().equals("h"))
                 .map(QasmAst.GateCall.class::cast)
                 .findFirst()
                 .orElseThrow();
-        var resolvedGate = assertInstanceOf(GateSymbol.Defined.class, bell.resolvedSymbols().get(hCall));
+        var resolvedGate = assertInstanceOf(GateSymbol.Defined.class, bell.symbols().resolvedSymbols().get(hCall));
         assertEquals("h", resolvedGate.name());
 
         var teleportation = analyzeWithIncludes("""
@@ -91,7 +91,7 @@ class QasmSemanticAnalyzerTest {
                 c2 = measure q[2];
                 reset q[0];
                 """, Path.of("."));
-        assertTrue(teleportation.globalSymbols().lookupLocal("c2").isPresent());
+        assertTrue(teleportation.symbols().globalSymbols().lookupLocal("c2").isPresent());
 
         var qft3 = analyzeWithIncludes("""
                 OPENQASM 3.0;
@@ -107,7 +107,7 @@ class QasmSemanticAnalyzerTest {
                 swap q[0], q[2];
                 c = measure q;
                 """, Path.of("."));
-        assertTrue(qft3.globalSymbols().lookupLocal("q").isPresent());
+        assertTrue(qft3.symbols().globalSymbols().lookupLocal("q").isPresent());
     }
 
     @Test
@@ -123,7 +123,7 @@ class QasmSemanticAnalyzerTest {
                     int[32] y = x + i;
                 }
                 """);
-        var globalX = assertInstanceOf(VariableSymbol.class, analyzed.globalSymbols().lookupLocal("x").orElseThrow());
+        var globalX = assertInstanceOf(VariableSymbol.class, analyzed.symbols().globalSymbols().lookupLocal("x").orElseThrow());
         assertEquals(VariableKind.MUTABLE, globalX.kind());
 
         assertThrows(QasmSemanticException.class, () -> analyze("int[32] x = 1; int[32] x = 2;"));
@@ -147,7 +147,7 @@ class QasmSemanticAnalyzerTest {
                 my_pair(ANGLE) q[0], q[1];
                 ctrl @ gphase(pi) q[0];
                 """);
-        assertTrue(ok.globalSymbols().lookupLocal("my_pair").isPresent());
+        assertTrue(ok.symbols().globalSymbols().lookupLocal("my_pair").isPresent());
 
         assertThrows(QasmSemanticException.class, () -> analyze("gate g(a, a) q { }"));
         assertThrows(QasmSemanticException.class, () -> analyze("gate g a, a { }"));
@@ -179,7 +179,7 @@ class QasmSemanticAnalyzerTest {
                     return r;
                 }
                 """);
-        var helper = assertInstanceOf(FunctionSymbol.Defined.class, analyzed.globalSymbols().lookupLocal("helper").orElseThrow());
+        var helper = assertInstanceOf(FunctionSymbol.Defined.class, analyzed.symbols().globalSymbols().lookupLocal("helper").orElseThrow());
         assertEquals(2, helper.parameters().size());
 
         var builtinProgram = analyze("""
@@ -188,13 +188,13 @@ class QasmSemanticAnalyzerTest {
                 U(pi / 2, 0, sin(0.5)) q;
                 """);
         var uCall = assertInstanceOf(QasmAst.GateCall.class, builtinProgram.program().statements().get(1));
-        assertInstanceOf(GateSymbol.Builtin.class, builtinProgram.resolvedSymbols().get(uCall));
+        assertInstanceOf(GateSymbol.Builtin.class, builtinProgram.symbols().resolvedSymbols().get(uCall));
         var divExpr = assertInstanceOf(QasmAst.Expression.Binary.class, uCall.arguments().getFirst());
         var piExpr = assertInstanceOf(QasmAst.Expression.Identifier.class, divExpr.left());
-        var piSym = assertInstanceOf(VariableSymbol.class, builtinProgram.resolvedSymbols().get(piExpr));
+        var piSym = assertInstanceOf(VariableSymbol.class, builtinProgram.symbols().resolvedSymbols().get(piExpr));
         assertEquals(VariableKind.CONST, piSym.kind());
         var sinExpr = assertInstanceOf(QasmAst.Expression.FunctionCall.class, uCall.arguments().get(2));
-        assertInstanceOf(FunctionSymbol.Builtin.class, builtinProgram.resolvedSymbols().get(sinExpr));
+        assertInstanceOf(FunctionSymbol.Builtin.class, builtinProgram.symbols().resolvedSymbols().get(sinExpr));
 
         assertThrows(QasmSemanticException.class, () -> analyze("return 1;"));
         assertThrows(QasmSemanticException.class, () -> analyze("break;"));
@@ -220,8 +220,8 @@ class QasmSemanticAnalyzerTest {
 
     @Test
     void validatesVersionsAndUnresolvedIncludes() {
-        assertTrue(analyze("OPENQASM 3.0;\nqubit q;").globalSymbols().lookupLocal("q").isPresent());
-        assertTrue(analyze("OPENQASM 3;\nqubit q;").globalSymbols().lookupLocal("q").isPresent());
+        assertTrue(analyze("OPENQASM 3.0;\nqubit q;").symbols().globalSymbols().lookupLocal("q").isPresent());
+        assertTrue(analyze("OPENQASM 3;\nqubit q;").symbols().globalSymbols().lookupLocal("q").isPresent());
 
         assertThrows(QasmSemanticException.class, () -> analyze("OPENQASM 2.0;\nqubit q;"));
         assertThrows(QasmSemanticException.class, () -> analyze("OPENQASM 4.0;\nqubit q;"));

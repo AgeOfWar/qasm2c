@@ -2,22 +2,18 @@ package it.unito.qasm2c.semantic;
 
 import it.unito.qasm2c.parser.QasmAst;
 
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.Map;
 import java.util.Objects;
 
 public record AnalyzedQasmProgram(
         QasmAst.Program program,
-        SymbolTable globalSymbols,
-        Map<Object, Symbol> resolvedSymbols
+        SymbolResolution symbols,
+        ConstEvaluation constants,
+        TypeCheckResult types
 ) {
     public AnalyzedQasmProgram {
         Objects.requireNonNull(program, "program must not be null");
-        Objects.requireNonNull(globalSymbols, "globalSymbols must not be null");
-        Objects.requireNonNull(resolvedSymbols, "resolvedSymbols must not be null");
-
-        var copy = new IdentityHashMap<Object, Symbol>(resolvedSymbols);
-        resolvedSymbols = Collections.unmodifiableMap(copy);
+        Objects.requireNonNull(symbols, "symbols must not be null");
+        Objects.requireNonNull(constants, "constants must not be null");
+        Objects.requireNonNull(types, "types must not be null");
     }
 }

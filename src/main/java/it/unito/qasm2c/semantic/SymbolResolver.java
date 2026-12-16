@@ -13,11 +13,11 @@ public final class SymbolResolver {
     public SymbolResolver() {
     }
 
-    public AnalyzedQasmProgram resolve(Program program) {
+    public SymbolResolution resolve(Program program) {
         Objects.requireNonNull(program, "program must not be null");
         var walker = new ResolutionWalker();
         walker.walk(program);
-        return new AnalyzedQasmProgram(program, walker.globalScope, walker.resolved);
+        return new SymbolResolution(walker.globalScope, walker.resolved);
     }
 
     private static final class ResolutionWalker implements QasmAstWalker {
@@ -42,32 +42,42 @@ public final class SymbolResolver {
         @Override
         public void visit(QuantumDeclaration decl) {
             QasmAstWalker.super.visit(decl);
-            currentScope.define(new QubitSymbol(decl.name(), decl.type(), decl.span()));
+            var symbol = new QubitSymbol(decl.name(), decl.type(), decl.span());
+            currentScope.define(symbol);
+            resolved.put(decl, symbol);
         }
 
         @Override
         public void visit(ClassicalDeclaration decl) {
             QasmAstWalker.super.visit(decl);
-            currentScope.define(new VariableSymbol(decl.name(), decl.type(), VariableKind.MUTABLE, decl.span()));
+            var symbol = new VariableSymbol(decl.name(), decl.type(), VariableKind.MUTABLE, decl.span());
+            currentScope.define(symbol);
+            resolved.put(decl, symbol);
         }
 
         @Override
         public void visit(ConstDeclaration decl) {
             QasmAstWalker.super.visit(decl);
-            currentScope.define(new VariableSymbol(decl.name(), decl.type(), VariableKind.CONST, decl.span()));
+            var symbol = new VariableSymbol(decl.name(), decl.type(), VariableKind.CONST, decl.span());
+            currentScope.define(symbol);
+            resolved.put(decl, symbol);
         }
 
         @Override
         public void visit(IoDeclaration decl) {
             QasmAstWalker.super.visit(decl);
             var kind = decl.direction() == IoDirection.INPUT ? VariableKind.INPUT : VariableKind.OUTPUT;
-            currentScope.define(new VariableSymbol(decl.name(), decl.type(), kind, decl.span()));
+            var symbol = new VariableSymbol(decl.name(), decl.type(), kind, decl.span());
+            currentScope.define(symbol);
+            resolved.put(decl, symbol);
         }
 
         @Override
         public void visit(AliasDeclaration decl) {
             QasmAstWalker.super.visit(decl);
-            currentScope.define(new AliasSymbol(decl.name(), decl, decl.span()));
+            var symbol = new AliasSymbol(decl.name(), decl, decl.span());
+            currentScope.define(symbol);
+            resolved.put(decl, symbol);
         }
 
         @Override
@@ -93,7 +103,9 @@ public final class SymbolResolver {
                 currentScope = savedScope;
             }
 
-            globalScope.define(new GateSymbol.Defined(decl.name(), decl.params(), decl.qubits(), decl, decl.span()));
+            var gateSymbol = new GateSymbol.Defined(decl.name(), decl.params(), decl.qubits(), decl, decl.span());
+            globalScope.define(gateSymbol);
+            resolved.put(decl, gateSymbol);
         }
 
         @Override
@@ -103,11 +115,14 @@ public final class SymbolResolver {
             var defScope = SymbolTable.createGlobal();
             for (var param : decl.parameters()) {
                 walk(param.type());
+                Symbol paramSymbol;
                 if (param.type() instanceof QubitType qubitType) {
-                    defScope.define(new QubitSymbol(param.name(), qubitType, param.span()));
+                    paramSymbol = new QubitSymbol(param.name(), qubitType, param.span());
                 } else {
-                    defScope.define(new VariableSymbol(param.name(), param.type(), VariableKind.PARAMETER, param.span()));
+                    paramSymbol = new VariableSymbol(param.name(), param.type(), VariableKind.PARAMETER, param.span());
                 }
+                defScope.define(paramSymbol);
+                resolved.put(param, paramSymbol);
             }
             decl.returnType().ifPresent(this::walk);
 
@@ -122,7 +137,9 @@ public final class SymbolResolver {
                 currentScope = savedScope;
             }
 
-            globalScope.define(new FunctionSymbol.Defined(decl.name(), decl.parameters(), decl.returnType(), decl, decl.span()));
+            var fnSymbol = new FunctionSymbol.Defined(decl.name(), decl.parameters(), decl.returnType(), decl, decl.span());
+            globalScope.define(fnSymbol);
+            resolved.put(decl, fnSymbol);
         }
 
         @Override
@@ -148,12 +165,14 @@ public final class SymbolResolver {
             var savedScope = currentScope;
             currentScope = currentScope.createChild();
             try {
-                currentScope.define(new VariableSymbol(
+                var loopSymbol = new VariableSymbol(
                         forStatement.variableName(),
                         forStatement.variableType(),
                         VariableKind.MUTABLE,
                         forStatement.span()
-                ));
+                );
+                currentScope.define(loopSymbol);
+                resolved.put(forStatement, loopSymbol);
                 walk(forStatement.body());
             } finally {
                 currentScope = savedScope;
