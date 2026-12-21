@@ -6,10 +6,13 @@ import java.util.Objects;
 import java.util.Optional;
 
 public interface QasmIr {
-    sealed interface Type permits ElementType, Array, ArrayReference, Qubit, QubitRegister, Void {
+    sealed interface Type permits ReturnType, Array, ArrayReference, Qubit, QubitRegister {
     }
 
-    sealed interface ElementType extends Type permits ScalarType, BitRegister {
+    sealed interface ReturnType extends Type permits ElementType, Void {
+    }
+
+    sealed interface ElementType extends ReturnType permits ScalarType, BitRegister {
     }
 
     enum ScalarType implements ElementType {
@@ -74,7 +77,7 @@ public interface QasmIr {
         }
     }
 
-    record Void() implements Type {
+    record Void() implements ReturnType {
     }
 
     record Variable(String name, Type type) {
@@ -124,7 +127,7 @@ public interface QasmIr {
     record FunctionDeclaration(
             String name,
             List<Variable> parameters,
-            Optional<ElementType> returnType,
+            ReturnType returnType,
             List<Statement> body
     ) implements Function {
         public FunctionDeclaration {
@@ -481,7 +484,7 @@ public interface QasmIr {
     }
 
     sealed interface Statement
-            permits Statement.VariableDeclaration, Statement.ConstantDeclaration, Statement.AliasDeclaration,
+            permits Statement.VariableDeclaration, Statement.ConstantDeclaration,
                     Statement.Assignment, Statement.ExpressionStatement,
                     Statement.GateCall, Statement.Reset,
                     Statement.Barrier,
@@ -498,14 +501,6 @@ public interface QasmIr {
             public ConstantDeclaration {
                 Objects.requireNonNull(variable, "variable must not be null");
                 Objects.requireNonNull(initializer, "initializer must not be null");
-            }
-        }
-
-        record AliasDeclaration(Variable variable, List<Expression> values) implements Statement {
-            public AliasDeclaration {
-                Objects.requireNonNull(variable, "variable must not be null");
-                values = List.copyOf(Objects.requireNonNull(values, "values must not be null"));
-                if (values.isEmpty()) throw new IllegalArgumentException("alias values must not be empty");
             }
         }
 

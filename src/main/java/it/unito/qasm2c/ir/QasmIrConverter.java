@@ -29,6 +29,7 @@ public final class QasmIrConverter {
     private static final class Converter {
         private final AnalyzedQasmProgram analyzed;
         private final Map<Symbol, QasmIr.Variable> variables = new IdentityHashMap<>();
+        private final Map<Symbol, QasmIr.Expression> aliases = new IdentityHashMap<>();
         private final Map<Symbol, QasmIr.GateDeclaration> declaredGates = new IdentityHashMap<>();
         private final Map<Symbol, QasmIr.FunctionDeclaration> declaredFunctions = new IdentityHashMap<>();
         private final List<QasmIr.QubitAllocation> qubitAllocations = new ArrayList<>();
@@ -101,11 +102,11 @@ public final class QasmIrConverter {
                     out.add(new QasmIr.Statement.ConstantDeclaration(variable, initializer));
                 }
                 case QasmAst.AliasDeclaration decl -> {
-                    var values = convertExpressions(decl.values());
-                    var symbol = requireSymbol(decl);
-                    var type = convertType(requireSymbolType(symbol), false);
-                    var variable = registerVariable(symbol, decl.name(), type);
-                    out.add(new QasmIr.Statement.AliasDeclaration(variable, values));
+                    if (decl.values().size() != 1) {
+                        throw new UnsupportedOperationException("Alias concatenation '++' is not supported");
+                    }
+                    var value = convertExpression(decl.values().getFirst());
+                    aliases.put(requireSymbol(decl), value);
                 }
                 case QasmAst.GateDeclaration decl -> convertGateDeclaration(decl);
                 case QasmAst.DefDeclaration decl -> convertDefDeclaration(decl);
@@ -196,9 +197,9 @@ public final class QasmIrConverter {
                 parameters.add(registerVariable(paramSymbol, param.name(), paramType));
             }
 
-            Optional<QasmIr.ElementType> returnType = decl.returnType().isPresent()
-                    ? Optional.of(convertElementType(requireSymbolType(fnSymbol)))
-                    : Optional.empty();
+            QasmIr.ReturnType returnType = decl.returnType().isPresent()
+                    ? convertElementType(requireSymbolType(fnSymbol))
+                    : new QasmIr.Void();
             var body = convertBody(decl.body());
             var irFunction = new QasmIr.FunctionDeclaration(decl.name(), parameters, returnType, body);
             declaredFunctions.put(fnSymbol, irFunction);
@@ -466,26 +467,58 @@ public final class QasmIrConverter {
 
         private void convertAssignment(QasmAst.Assignment assignment, List<QasmIr.Statement> out) {
             var target = assignment.target();
-            var targetVar = resolveValueVariable(requireSymbol(target));
+            var symbol = requireSymbol(target);
             var value = convertExpression(assignment.value());
 
+            QasmIr.Variable targetVar;
+            var baseIndices = new ArrayList<QasmIr.IndexOperator>();
+            QasmIr.Expression lhs;
+            if (symbol instanceof Symbol.AliasSymbol) {
+                lhs = requireAlias(symbol);
+                var baseTarget = toIndexedVariable(lhs);
+                targetVar = baseTarget.variable();
+                baseIndices.addAll(baseTarget.indices());
+            } else {
+                targetVar = resolveValueVariable(symbol);
+                lhs = new QasmIr.Expression.VariableReference(targetVar);
+            }
+
             if (assignment.operator() == QasmAst.AssignmentOperator.ASSIGN) {
-                var indices = convertIndexOperators(target.indices());
-                out.add(new QasmIr.Statement.Assignment(new QasmIr.IndexedVariable(targetVar, indices), value));
+                baseIndices.addAll(convertIndexOperators(target.indices()));
+                out.add(new QasmIr.Statement.Assignment(new QasmIr.IndexedVariable(targetVar, baseIndices), value));
                 return;
             }
 
-            var indices = new ArrayList<QasmIr.IndexOperator>(target.indices().size());
-            QasmIr.Expression lhs = new QasmIr.Expression.VariableReference(targetVar);
             for (var astIndex : target.indices()) {
                 var irIndex = convertAndHoistIndexOperator(astIndex, out);
-                indices.add(irIndex);
+                baseIndices.add(irIndex);
                 lhs = new QasmIr.Expression.Index(lhs, irIndex, computeIndexedType(lhs.type(), astIndex));
             }
             var binaryOp = compoundToBinary(assignment.operator());
             var resultType = computeBinaryResultType(binaryOp, lhs.type(), value.type());
             var rhs = new QasmIr.Expression.Binary(binaryOp, lhs, value, resultType);
-            out.add(new QasmIr.Statement.Assignment(new QasmIr.IndexedVariable(targetVar, indices), rhs));
+            out.add(new QasmIr.Statement.Assignment(new QasmIr.IndexedVariable(targetVar, baseIndices), rhs));
+        }
+
+        private QasmIr.Expression requireAlias(Symbol symbol) {
+            var alias = aliases.get(symbol);
+            if (alias == null) {
+                throw new IllegalStateException("Missing alias definition for symbol '" + symbol.name() + "'");
+            }
+            return alias;
+        }
+
+        private static QasmIr.IndexedVariable toIndexedVariable(QasmIr.Expression expression) {
+            var indices = new ArrayList<QasmIr.IndexOperator>();
+            var current = expression;
+            while (current instanceof QasmIr.Expression.Index(var target, var indexOp, _)) {
+                indices.addFirst(indexOp);
+                current = target;
+            }
+            if (current instanceof QasmIr.Expression.VariableReference(var variable)) {
+                return new QasmIr.IndexedVariable(variable, indices);
+            }
+            throw new IllegalStateException("Expected variable reference at base of alias assignment, got " + current);
         }
 
         private void convertExpressionStatement(QasmAst.ExpressionStatement statement, List<QasmIr.Statement> out) {
@@ -575,6 +608,9 @@ public final class QasmIrConverter {
 
         private QasmIr.Expression convertIdentifier(QasmAst.Expression.Identifier identifier) {
             var symbol = requireSymbol(identifier);
+            if (symbol instanceof Symbol.AliasSymbol) {
+                return requireAlias(symbol);
+            }
             if (symbol instanceof Symbol.VariableSymbol variableSymbol
                     && variableSymbol.span().equals(SymbolTable.BUILTIN_SPAN)) {
                 return switch (identifier.name()) {
@@ -621,8 +657,10 @@ public final class QasmIrConverter {
         private QasmIr.Expression convertGateOperand(QasmAst.GateOperand operand) {
             return switch (operand) {
                 case QasmAst.GateOperand.Indexed(var identifier, _) -> {
-                    var variable = resolveValueVariable(requireSymbol(identifier));
-                    QasmIr.Expression current = new QasmIr.Expression.VariableReference(variable);
+                    var symbol = requireSymbol(identifier);
+                    QasmIr.Expression current = symbol instanceof Symbol.AliasSymbol
+                            ? requireAlias(symbol)
+                            : new QasmIr.Expression.VariableReference(resolveValueVariable(symbol));
                     for (var astIndex : identifier.indices()) {
                         var irIndex = convertIndexOperator(astIndex);
                         current = new QasmIr.Expression.Index(current, irIndex, computeIndexedType(current.type(), astIndex));

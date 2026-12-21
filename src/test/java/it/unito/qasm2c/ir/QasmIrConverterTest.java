@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QasmIrConverterTest {
@@ -91,7 +92,7 @@ class QasmIrConverterTest {
 
         assertEquals(1, program.functions().size());
         var fn = program.functions().getFirst();
-        assertTrue(fn.returnType().isEmpty());
+        assertEquals(new QasmIr.Void(), fn.returnType());
         assertEquals(new QasmIr.ArrayReference(QasmIr.ScalarType.INT, List.of(2, 2), 2, true), fn.parameters().get(0).type());
         assertEquals(new QasmIr.ArrayReference(QasmIr.ScalarType.INT, List.of(), 1, false), fn.parameters().get(1).type());
         assertEquals(new QasmIr.QubitRegister(2), fn.parameters().get(2).type());
@@ -129,7 +130,7 @@ class QasmIrConverterTest {
     }
 
     @Test
-    void foldsBuiltinConstantsStripsUnaryPlusAndConvertsAliases() {
+    void foldsBuiltinConstantsStripsUnaryPlusAndResolvesAliases() {
         var program = convert("""
                 OPENQASM 3.0;
                 const float[64] a = +pi;
@@ -137,7 +138,12 @@ class QasmIrConverterTest {
                 qubit[4] q;
                 bit[4] c;
                 let qpair = q[0:1];
+                let nested = qpair[0];
                 let cpair = c[2:3];
+                gate id1 t { U(0, 0, 0) t; }
+                id1 qpair[1];
+                id1 nested;
+                cpair[1] = 1;
                 """);
 
         var aDecl = assertInstanceOf(QasmIr.Statement.ConstantDeclaration.class, program.statements().get(0));
@@ -148,10 +154,49 @@ class QasmIrConverterTest {
         assertEquals(new QasmIr.Expression.FloatLiteral(2.0 * Math.PI), bSum.left());
         assertEquals(new QasmIr.Expression.FloatLiteral(Math.E), bSum.right());
 
-        var qAlias = assertInstanceOf(QasmIr.Statement.AliasDeclaration.class, program.statements().get(3));
-        assertEquals(new QasmIr.QubitRegister(2), qAlias.variable().type());
-        var cAlias = assertInstanceOf(QasmIr.Statement.AliasDeclaration.class, program.statements().get(4));
-        assertEquals(new QasmIr.BitRegister(2), cAlias.variable().type());
+        var qVar = program.qubitAllocations().getFirst().variable();
+        var cDecl = assertInstanceOf(QasmIr.Statement.VariableDeclaration.class, program.statements().get(2));
+        assertEquals(6, program.statements().size());
+
+        var callQpair1 = assertInstanceOf(QasmIr.Statement.GateCall.class, program.statements().get(3));
+        var qpair1Outer = assertInstanceOf(QasmIr.Expression.Index.class, callQpair1.operands().getFirst());
+        var qpair1Inner = assertInstanceOf(QasmIr.Expression.Index.class, qpair1Outer.target());
+        assertSame(qVar, assertInstanceOf(QasmIr.Expression.VariableReference.class, qpair1Inner.target()).variable());
+        assertEquals(new QasmIr.QubitRegister(2), qpair1Inner.type());
+        assertEquals(new QasmIr.Qubit(), qpair1Outer.type());
+        assertSingleIndexOperator(1, qpair1Outer.index());
+
+        var callNested = assertInstanceOf(QasmIr.Statement.GateCall.class, program.statements().get(4));
+        var nestedOuter = assertInstanceOf(QasmIr.Expression.Index.class, callNested.operands().getFirst());
+        var nestedInner = assertInstanceOf(QasmIr.Expression.Index.class, nestedOuter.target());
+        assertSame(qVar, assertInstanceOf(QasmIr.Expression.VariableReference.class, nestedInner.target()).variable());
+        assertSingleIndexOperator(0, nestedOuter.index());
+
+        var bitAssign = assertInstanceOf(QasmIr.Statement.Assignment.class, program.statements().get(5));
+        assertSame(cDecl.variable(), bitAssign.target().variable());
+        assertEquals(2, bitAssign.target().indices().size());
+        assertInstanceOf(QasmIr.IndexElement.Range.class,
+                assertInstanceOf(QasmIr.IndexOperator.Items.class, bitAssign.target().indices().get(0)).items().getFirst());
+        assertSingleIndexOperator(1, bitAssign.target().indices().get(1));
+    }
+
+    @Test
+    void rejectsAliasConcatenation() {
+        assertThrows(UnsupportedOperationException.class, () -> convert("""
+                OPENQASM 3.0;
+                qubit[4] q;
+                let both = q[0] ++ q[3];
+                """));
+    }
+
+    private static void assertSingleIndexOperator(int expectedIndex, QasmIr.IndexOperator operator) {
+        var items = assertInstanceOf(QasmIr.IndexOperator.Items.class, operator);
+        assertEquals(1, items.items().size());
+        var single = assertInstanceOf(QasmIr.IndexElement.Single.class, items.items().getFirst());
+        assertEquals(
+                new QasmIr.Expression.IntLiteral(BigInteger.valueOf(expectedIndex), QasmIr.ScalarType.INT),
+                single.expression()
+        );
     }
 
     @Test
@@ -386,6 +431,7 @@ class QasmIrConverterTest {
         var assign = assertInstanceOf(QasmIr.Statement.Assignment.class, program.statements().get(1));
         var fnCall = assertInstanceOf(QasmIr.Expression.FunctionCall.class, assign.value());
         assertSame(program.functions().getFirst(), fnCall.function());
+        assertEquals(QasmIr.ScalarType.BIT, program.functions().getFirst().returnType());
         assertEquals(2, fnCall.arguments().size());
         assertEquals(QasmIr.ScalarType.BIT, fnCall.type());
 
