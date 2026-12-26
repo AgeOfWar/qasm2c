@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MainTest {
@@ -36,22 +37,220 @@ class MainTest {
     }
 
     @Test
-    void noArgsFailsBecauseTranspilerIsNotImplemented() {
-        var result = invoke("");
-        assertEquals(1, result.exitCode());
-        assertEquals("", result.stdout());
-        assertTrue(result.stderr().contains("transpiler is not implemented"));
+    void transpilesBellFromStdin() {
+        var source = """
+                OPENQASM 3.0;
+                include "stdgates.inc";
+                qubit[2] q;
+                output bit[2] c;
+                h q[0];
+                cx q[0], q[1];
+                c = measure q;
+                """;
+
+        var result = invoke(source);
+        assertEquals(0, result.exitCode());
+        assertEquals("", result.stderr());
+        assertTrue(result.stdout().contains("#include <stdbool.h>"));
+        assertTrue(result.stdout().contains("#include \"pauli_runtime.h\""));
+        assertFalse(result.stdout().contains("#include <stdio.h>"));
+        assertFalse(result.stdout().contains("#include <stdint.h>"));
+        assertFalse(result.stdout().contains("#include <stdlib.h>"));
+        assertFalse(result.stdout().contains("#include <string.h>"));
+        assertFalse(result.stdout().contains("#include <complex.h>"));
+        assertFalse(result.stdout().contains("#include <math.h>"));
+        assertTrue(result.stdout().contains("const Qubit q[2] = {0, 1};"));
+        assertFalse(result.stdout().contains("static const Qubit q[2] = {0, 1};"));
+        var mainIndex = result.stdout().indexOf("int main(void) {");
+        var qubitIndex = result.stdout().indexOf("const Qubit q[2] = {0, 1};");
+        assertTrue(mainIndex >= 0 && qubitIndex > mainIndex);
+        assertTrue(result.stdout().contains("static void x(Qubit a) {"));
+        assertTrue(result.stdout().contains("static void h(Qubit a) {"));
+        assertTrue(result.stdout().contains("static void cx(Qubit a, Qubit b) {"));
+        assertTrue(result.stdout().contains("U(PI, 0, PI, a);"));
+        assertTrue(result.stdout().contains("gphase(-PI / 2);"));
+        assertTrue(result.stdout().contains("ctrl_begin(a);"));
+        assertTrue(result.stdout().contains("ctrl_end();"));
+        assertTrue(result.stdout().contains("""
+                int main(void) {
+                    const Qubit q[2] = {0, 1};
+                    bool c[2] = {false};
+
+                    pauli_tape_init(2);
+
+                    h(q[0]);
+                    cx(q[0], q[1]);
+                    measure_register(q, c, 2);
+
+                    pauli_tape_free();
+
+                    print_bits("c", c, 2);
+                    return 0;
+                }"""));
+        assertFalse(result.stdout().contains("GateContext"));
+        assertFalse(result.stdout().contains("3.141592653589793"));
+        assertFalse(result.stdout().contains("typedef struct"));
     }
 
     @Test
-    void fileWithoutModeFlagFailsBecauseTranspilerIsNotImplemented(@TempDir Path tempDir) throws IOException {
-        var file = tempDir.resolve("test.qasm");
-        Files.writeString(file, "OPENQASM 3.0;", StandardCharsets.UTF_8);
+    void transpilesInverseAndNegativeControlModifiers() {
+        var source = """
+                OPENQASM 3.0;
+                include "stdgates.inc";
+                qubit[2] q;
+                output bit[2] c;
+                inv @ h q[0];
+                negctrl @ x q[0], q[1];
+                c = measure q;
+                """;
 
-        var result = invoke("", file.toString());
-        assertEquals(1, result.exitCode());
+        var result = invoke(source);
+        assertEquals(0, result.exitCode());
+        assertEquals("", result.stderr());
+        assertTrue(result.stdout().contains("inv_begin();"));
+        assertTrue(result.stdout().contains("inv_end();"));
+        assertTrue(result.stdout().contains("negctrl_begin("));
+        assertTrue(result.stdout().contains("ctrl_end();"));
+    }
+
+    @Test
+    void emitsMathConstantMacrosForClassicalOnlyPrograms() {
+        var source = """
+                OPENQASM 3.0;
+                output float[64] p;
+                output float[64] t;
+                output float[64] e;
+                p = pi;
+                t = tau;
+                e = euler;
+                """;
+
+        var result = invoke(source);
+        assertEquals(0, result.exitCode());
+        assertEquals("", result.stderr());
+        assertFalse(result.stdout().contains("pauli_runtime.h"));
+        assertTrue(result.stdout().contains("#define PI 3.14159265358979323846"));
+        assertTrue(result.stdout().contains("#define TAU 6.28318530717958647692"));
+        assertTrue(result.stdout().contains("#define EULER 2.71828182845904523536"));
+        assertTrue(result.stdout().contains("p = PI;"));
+        assertTrue(result.stdout().contains("t = TAU;"));
+        assertTrue(result.stdout().contains("e = EULER;"));
+    }
+
+    @Test
+    void emitsOnlyRequiredStandardHeaders() {
+        var minimal = invoke("""
+                OPENQASM 3.0;
+                output int[64] x;
+                x = 1;
+                """);
+        assertEquals(0, minimal.exitCode(), minimal.stderr());
+        assertEquals("", minimal.stderr());
+        assertTrue(minimal.stdout().contains("#include <stdio.h>"));
+        assertTrue(minimal.stdout().contains("#include <stdint.h>"));
+        assertFalse(minimal.stdout().contains("#include <stdbool.h>"));
+        assertFalse(minimal.stdout().contains("#include <stddef.h>"));
+        assertFalse(minimal.stdout().contains("#include <stdlib.h>"));
+        assertFalse(minimal.stdout().contains("#include <string.h>"));
+        assertFalse(minimal.stdout().contains("#include <complex.h>"));
+        assertFalse(minimal.stdout().contains("#include <math.h>"));
+
+        var full = invoke("""
+                OPENQASM 3.0;
+                input float[64] theta;
+                bit[2] a = "01";
+                bit[2] b = "10";
+                output bool same;
+                output float[64] s;
+                output complex[float[64]] z;
+                same = a == b;
+                s = sin(theta);
+                z = 1.0 + 2.0im;
+                end;
+                """);
+        assertEquals(0, full.exitCode(), full.stderr());
+        assertEquals("", full.stderr());
+        assertTrue(full.stdout().contains("#include <stdio.h>"));
+        assertTrue(full.stdout().contains("#include <stdbool.h>"));
+        assertTrue(full.stdout().contains("#include <stdlib.h>"));
+        assertTrue(full.stdout().contains("#include <string.h>"));
+        assertTrue(full.stdout().contains("#include <complex.h>"));
+        assertTrue(full.stdout().contains("#include <math.h>"));
+        assertFalse(full.stdout().contains("#include <stdint.h>"));
+        assertFalse(full.stdout().contains("#include <stddef.h>"));
+    }
+
+    @Test
+    void omitsSuperfluousLongLongSuffixesAndKeepsRequiredOnes() {
+        var result = invoke("""
+                OPENQASM 3.0;
+                input int[64] n;
+                output int[64] small;
+                output int[64] big;
+                output int[64] shifted;
+                small = 42;
+                big = 5000000000;
+                shifted = 1 << n;
+                """);
+        assertEquals(0, result.exitCode(), result.stderr());
+        assertEquals("", result.stderr());
+        assertTrue(result.stdout().contains("small = 42;"));
+        assertFalse(result.stdout().contains("42LL"));
+        assertTrue(result.stdout().contains("big = 5000000000LL;"));
+        assertTrue(result.stdout().contains("shifted = 1LL << n;"));
+    }
+
+    @Test
+    void transpilesFileToOutputPath(@TempDir Path tempDir) throws IOException {
+        var input = tempDir.resolve("bell.qasm");
+        var output = tempDir.resolve("bell.c");
+        Files.writeString(input, """
+                OPENQASM 3.0;
+                include "stdgates.inc";
+                qubit[2] q;
+                bit[2] c;
+                h q[0];
+                cx q[0], q[1];
+                c = measure q;
+                """, StandardCharsets.UTF_8);
+
+        var result = invoke("", "-o", output.toString(), input.toString());
+        assertEquals(0, result.exitCode());
+        assertEquals("", result.stderr());
         assertEquals("", result.stdout());
-        assertTrue(result.stderr().contains("transpiler is not implemented"));
+
+        var generated = Files.readString(output, StandardCharsets.UTF_8);
+        assertTrue(generated.contains("#include \"pauli_runtime.h\""));
+        assertTrue(generated.contains("int main(void) {"));
+
+        for (var fileName : new String[]{
+                "pauli_runtime.h",
+                "pauli_common.h", "pauli_common.c",
+                "pauli_tape.h", "pauli_tape.c",
+                "pauli_gates.h", "pauli_gates.c",
+                "pauli_state.h", "pauli_state.c",
+                "pauli_propagation.h", "pauli_propagation.c",
+                "pauli_measure.h", "pauli_measure.c"
+        }) {
+            assertTrue(Files.isRegularFile(tempDir.resolve(fileName)), "Missing runtime file: " + fileName);
+        }
+    }
+
+    @Test
+    void doesNotCopyRuntimeForClassicalOnlyFileOutput(@TempDir Path tempDir) throws IOException {
+        var input = tempDir.resolve("classic.qasm");
+        var output = tempDir.resolve("classic.c");
+        Files.writeString(input, """
+                OPENQASM 3.0;
+                output int[64] x;
+                x = 42;
+                """, StandardCharsets.UTF_8);
+
+        var result = invoke("", "-o", output.toString(), input.toString());
+        assertEquals(0, result.exitCode());
+        assertEquals("", result.stderr());
+        assertTrue(Files.isRegularFile(output));
+        assertFalse(Files.exists(tempDir.resolve("pauli_runtime.h")));
     }
 
     @Test
@@ -103,6 +302,8 @@ class MainTest {
             assertEquals("", result.stderr());
             assertTrue(result.stdout().contains("--lex"));
             assertTrue(result.stdout().contains("--parse"));
+            assertTrue(result.stdout().contains("--output"));
+            assertFalse(result.stdout().contains("--no-embed-runtime"));
         }
     }
 
@@ -111,6 +312,10 @@ class MainTest {
         var conflict = invoke("", "--lex", "--parse");
         assertEquals(1, conflict.exitCode());
         assertTrue(conflict.stderr().contains("cannot combine"));
+
+        var missingOut = invoke("", "-o");
+        assertEquals(1, missingOut.exitCode());
+        assertTrue(missingOut.stderr().contains("missing output file"));
 
         var unknown = invoke("", "--invalid");
         assertEquals(1, unknown.exitCode());
@@ -127,5 +332,18 @@ class MainTest {
         var parseError = invoke("qubit[1] q", "--parse");
         assertEquals(1, parseError.exitCode());
         assertTrue(parseError.stderr().contains("Parser error:"));
+
+        var semanticError = invoke("OPENQASM 3.0;\nunknown_var = 1;");
+        assertEquals(1, semanticError.exitCode());
+        assertTrue(semanticError.stderr().contains("Semantic error:"));
+
+        var codegenError = invoke("""
+                OPENQASM 3.0;
+                include "stdgates.inc";
+                qubit q;
+                s q;
+                """);
+        assertEquals(1, codegenError.exitCode());
+        assertTrue(codegenError.stderr().contains("Codegen error:"));
     }
 }
