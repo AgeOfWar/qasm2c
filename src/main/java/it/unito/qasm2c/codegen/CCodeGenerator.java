@@ -69,64 +69,107 @@ public final class CCodeGenerator {
         }
 
         var inputs = program.inputs();
-        names.enterLocalScope();
-        try {
-            if (inputs.isEmpty()) {
-                bodyWriter.writeLine("int main(void) {");
-            } else {
+        var outputs = program.outputs();
+        if (qubitCount > 0) {
+            var circuitName = names.allocateName("circuit");
+            var inputNames = emitCircuitFunction(
+                    circuitName,
+                    inputs,
+                    program.qubitAllocations(),
+                    outputs,
+                    mainStatements,
+                    bodyWriter,
+                    names,
+                    quantum,
+                    statements,
+                    includes
+            );
+
+            names.enterLocalScope();
+            try {
                 bodyWriter.writeLine("int main(int argc, char **argv) {");
-            }
-            bodyWriter.indent();
+                bodyWriter.indent();
 
-            var hasPreviousSection = false;
-            var hasDeclarations = !inputs.isEmpty()
-                    || !program.qubitAllocations().isEmpty()
-                    || !program.outputs().isEmpty()
-                    || !deferredConstants.isEmpty();
-            if (hasDeclarations) {
-                emitInputs(inputs, bodyWriter, names, includes);
-                quantum.emitQubitAllocations(program.qubitAllocations());
-                emitOutputDeclarations(program.outputs(), bodyWriter, names, includes);
+                includes.require(CIncludes.StandardHeader.STDDEF);
+                var shotsVar = names.allocateName("shots");
+                while (inputNames.contains(shotsVar)) {
+                    shotsVar = names.allocateName("shots");
+                }
+                var shotVar = names.allocateName("shot");
+                while (inputNames.contains(shotVar)) {
+                    shotVar = names.allocateName("shot");
+                }
+
+                var usageArgs = buildUsageArgs(inputs);
+                bodyWriter.writeLine(
+                        "size_t " + shotsVar + " = parse_args(&argc, argv, "
+                                + inputs.size() + ", \"" + usageArgs + "\");"
+                );
+                emitInputParsers(inputs, bodyWriter, names, includes);
                 emitDeferredConstants(deferredConstants, bodyWriter, names, expressions, includes);
-                hasPreviousSection = true;
-            }
 
-            if (qubitCount > 0) {
-                if (hasPreviousSection) {
-                    bodyWriter.writeLine();
-                }
-                quantum.emitStateInit(qubitCount);
-                hasPreviousSection = true;
-            }
-
-            if (!mainStatements.isEmpty()) {
-                if (hasPreviousSection) {
-                    bodyWriter.writeLine();
-                }
-                for (var statement : mainStatements) {
-                    statements.emit(statement);
-                }
-                hasPreviousSection = true;
-            }
-
-            if (qubitCount > 0) {
-                if (hasPreviousSection) {
-                    bodyWriter.writeLine();
-                }
-                quantum.emitStateCleanup();
-                hasPreviousSection = true;
-            }
-
-            if (hasPreviousSection) {
                 bodyWriter.writeLine();
+                bodyWriter.writeLine("for (size_t " + shotVar + " = 0; " + shotVar + " < " + shotsVar + "; ++" + shotVar + ") {");
+                bodyWriter.indent();
+                quantum.emitStateInit(qubitCount);
+                bodyWriter.writeLine(circuitName + "(" + String.join(", ", inputNames) + ");");
+                quantum.emitStateCleanup();
+                bodyWriter.dedent();
+                bodyWriter.writeLine("}");
+
+                bodyWriter.writeLine();
+                bodyWriter.writeLine("print_output();");
+                bodyWriter.writeLine("return 0;");
+                bodyWriter.dedent();
+                bodyWriter.writeLine("}");
+                bodyWriter.writeLine();
+            } finally {
+                names.exitLocalScope();
             }
-            emitOutputs(program.outputs(), qubitCount > 0, bodyWriter, names, includes);
-            bodyWriter.writeLine("return 0;");
-            bodyWriter.dedent();
-            bodyWriter.writeLine("}");
-            bodyWriter.writeLine();
-        } finally {
-            names.exitLocalScope();
+        } else {
+            names.enterLocalScope();
+            try {
+                if (inputs.isEmpty()) {
+                    bodyWriter.writeLine("int main(void) {");
+                } else {
+                    bodyWriter.writeLine("int main(int argc, char **argv) {");
+                }
+                bodyWriter.indent();
+
+                var hasPreviousSection = false;
+                var hasDeclarations = !inputs.isEmpty()
+                        || !program.qubitAllocations().isEmpty()
+                        || !outputs.isEmpty()
+                        || !deferredConstants.isEmpty();
+                if (hasDeclarations) {
+                    emitInputs(inputs, bodyWriter, names, includes);
+                    quantum.emitQubitAllocations(program.qubitAllocations());
+                    emitOutputDeclarations(outputs, bodyWriter, names, includes);
+                    emitDeferredConstants(deferredConstants, bodyWriter, names, expressions, includes);
+                    hasPreviousSection = true;
+                }
+
+                if (!mainStatements.isEmpty()) {
+                    if (hasPreviousSection) {
+                        bodyWriter.writeLine();
+                    }
+                    for (var statement : mainStatements) {
+                        statements.emit(statement);
+                    }
+                    hasPreviousSection = true;
+                }
+
+                if (hasPreviousSection) {
+                    bodyWriter.writeLine();
+                }
+                emitOutputs(outputs, false, bodyWriter, names, includes);
+                bodyWriter.writeLine("return 0;");
+                bodyWriter.dedent();
+                bodyWriter.writeLine("}");
+                bodyWriter.writeLine();
+            } finally {
+                names.exitLocalScope();
+            }
         }
 
         includes.emitTo(writer);
@@ -202,6 +245,105 @@ public final class CCodeGenerator {
         }
     }
 
+    private static List<String> emitCircuitFunction(
+            String circuitName,
+            List<QasmIr.Variable> inputs,
+            List<QasmIr.QubitAllocation> qubitAllocations,
+            List<QasmIr.Variable> outputs,
+            List<QasmIr.Statement> mainStatements,
+            CCodeWriter writer,
+            CNameTable names,
+            CPauliQuantumEmitter quantum,
+            CStatementEmitter statements,
+            CIncludes includes
+    ) {
+        var inputNames = new ArrayList<String>(inputs.size());
+        names.enterLocalScope();
+        try {
+            writer.write("static void " + circuitName + "(");
+            if (inputs.isEmpty()) {
+                writer.write("void");
+            } else {
+                for (var i = 0; i < inputs.size(); i++) {
+                    var input = inputs.get(i);
+                    includes.requireForType(input.type());
+                    var inputName = names.nameOf(input);
+                    inputNames.add(inputName);
+                    writer.write(CTypes.toCType(input.type()) + " " + inputName);
+                    if (i < inputs.size() - 1) {
+                        writer.write(", ");
+                    }
+                }
+            }
+            writer.writeLine(") {");
+            writer.indent();
+
+            quantum.emitQubitAllocations(qubitAllocations);
+            emitOutputDeclarations(outputs, writer, names, includes);
+
+            if (!mainStatements.isEmpty()) {
+                writer.writeLine();
+                for (var statement : mainStatements) {
+                    statements.emit(statement);
+                }
+            }
+
+            if (!outputs.isEmpty()) {
+                writer.writeLine();
+                emitQuantumOutputs(outputs, writer, names, includes);
+            }
+
+            writer.dedent();
+            writer.writeLine("}");
+            writer.writeLine();
+        } finally {
+            names.exitLocalScope();
+        }
+        return inputNames;
+    }
+
+    private static String buildUsageArgs(List<QasmIr.Variable> inputs) {
+        var sb = new StringBuilder();
+        for (var i = 0; i < inputs.size(); i++) {
+            if (i > 0) {
+                sb.append(' ');
+            }
+            sb.append('<').append(escapeCString(inputs.get(i).name())).append('>');
+        }
+        return sb.toString();
+    }
+
+    private static void emitQuantumOutputs(
+            List<QasmIr.Variable> outputs,
+            CCodeWriter writer,
+            CNameTable names,
+            CIncludes includes
+    ) {
+        for (var output : outputs) {
+            var label = escapeCString(output.name());
+            var name = names.nameOf(output);
+            switch (output.type()) {
+                case QasmIr.BitRegister(var size) ->
+                        writer.writeLine("output_bits(\"" + label + "\", " + name + ", " + size + ");");
+                case QasmIr.ScalarType.BIT ->
+                        writer.writeLine("output_bit(\"" + label + "\", " + name + ");");
+                case QasmIr.ScalarType.BOOL ->
+                        writer.writeLine("output_bool(\"" + label + "\", " + name + ");");
+                case QasmIr.ScalarType.INT ->
+                        writer.writeLine("output_int(\"" + label + "\", " + name + ");");
+                case QasmIr.ScalarType.UINT ->
+                        writer.writeLine("output_uint(\"" + label + "\", " + name + ");");
+                case QasmIr.ScalarType.FLOAT ->
+                        writer.writeLine("output_float(\"" + label + "\", " + name + ");");
+                case QasmIr.ScalarType.COMPLEX -> {
+                    includes.require(CIncludes.StandardHeader.COMPLEX);
+                    writer.writeLine("output_complex(\"" + label + "\", creal(" + name + "), cimag(" + name + "));");
+                }
+                default -> throw new QasmCodegenException("Unsupported output type: " + output.type());
+            }
+        }
+    }
+
     private static void emitInputs(List<QasmIr.Variable> inputs, CCodeWriter writer, CNameTable names, CIncludes includes) {
         if (inputs.isEmpty()) {
             return;
@@ -219,18 +361,33 @@ public final class CCodeGenerator {
         writer.dedent();
         writer.writeLine("}");
 
+        emitInputParsers(inputs, writer, names, includes);
+    }
+
+    private static void emitInputParsers(
+            List<QasmIr.Variable> inputs,
+            CCodeWriter writer,
+            CNameTable names,
+            CIncludes includes
+    ) {
         for (var i = 0; i < inputs.size(); i++) {
             var input = inputs.get(i);
             var name = names.nameOf(input);
             var arg = "argv[" + (i + 1) + "]";
             includes.requireForType(input.type());
             switch (input.type()) {
-                case QasmIr.ScalarType.FLOAT ->
-                        writer.writeLine("const double " + name + " = strtod(" + arg + ", NULL);");
-                case QasmIr.ScalarType.INT ->
-                        writer.writeLine("const int64_t " + name + " = strtoll(" + arg + ", NULL, 10);");
-                case QasmIr.ScalarType.UINT ->
-                        writer.writeLine("const uint64_t " + name + " = strtoull(" + arg + ", NULL, 10);");
+                case QasmIr.ScalarType.FLOAT -> {
+                    includes.require(CIncludes.StandardHeader.STDLIB);
+                    writer.writeLine("const double " + name + " = strtod(" + arg + ", NULL);");
+                }
+                case QasmIr.ScalarType.INT -> {
+                    includes.require(CIncludes.StandardHeader.STDLIB);
+                    writer.writeLine("const int64_t " + name + " = strtoll(" + arg + ", NULL, 10);");
+                }
+                case QasmIr.ScalarType.UINT -> {
+                    includes.require(CIncludes.StandardHeader.STDLIB);
+                    writer.writeLine("const uint64_t " + name + " = strtoull(" + arg + ", NULL, 10);");
+                }
                 case QasmIr.ScalarType.BOOL, QasmIr.ScalarType.BIT -> {
                     includes.require(CIncludes.StandardHeader.STRING);
                     writer.writeLine("const bool " + name + " = strcmp(" + arg + ", \"1\") == 0 || strcmp(" + arg + ", \"true\") == 0;");

@@ -7,6 +7,5 @@
 
 bool measure(Qubit qubit);
 void measure_register(const Qubit *qubits, bool *bits, size_t size);
-void print_bits(const char *name, const bool *bits, size_t size);
 
 #endif

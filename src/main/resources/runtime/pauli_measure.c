@@ -1,7 +1,5 @@
 #include "pauli_measure.h"
 
-#include <stdio.h>
-
 #include "pauli_propagation.h"
 #include "pauli_tape.h"
 
@@ -25,12 +23,4 @@ void measure_register(const Qubit *qubits, bool *bits, size_t size) {
     for (size_t i = 0; i < size; i++) {
         bits[i] = measure(qubits[i]);
     }
-}
-
-void print_bits(const char *name, const bool *bits, size_t size) {
-    printf("%s=", name);
-    for (size_t i = 0; i < size; i++) {
-        putchar(bits[i] ? '1' : '0');
-    }
-    putchar('\n');
 }

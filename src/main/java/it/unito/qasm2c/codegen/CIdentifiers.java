@@ -22,7 +22,9 @@ final class CIdentifiers {
             "stderr", "NULL", "EXIT_FAILURE", "EXIT_SUCCESS",
             "INT64_MIN", "NAN", "INFINITY", "RAND_MAX",
             "Qubit", "PI", "TAU", "EULER",
-            "U", "gphase", "reset", "measure", "measure_register", "print_bits",
+            "U", "gphase", "reset", "measure", "measure_register",
+            "parse_args", "output_bits", "output_bit", "output_bool",
+            "output_int", "output_uint", "output_float", "output_complex", "print_output",
             "ctrl_begin", "negctrl_begin", "ctrl_end", "inv_begin", "inv_end",
             "Pauli", "PAULI_I", "PAULI_X", "PAULI_Y", "PAULI_Z",
             "PauliOpKind", "PauliOp", "PauliTape", "PauliState"

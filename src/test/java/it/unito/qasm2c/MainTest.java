@@ -52,6 +52,7 @@ class MainTest {
         assertEquals(0, result.exitCode());
         assertEquals("", result.stderr());
         assertTrue(result.stdout().contains("#include <stdbool.h>"));
+        assertTrue(result.stdout().contains("#include <stddef.h>"));
         assertTrue(result.stdout().contains("#include \"pauli_runtime.h\""));
         assertFalse(result.stdout().contains("#include <stdio.h>"));
         assertFalse(result.stdout().contains("#include <stdint.h>"));
@@ -59,11 +60,6 @@ class MainTest {
         assertFalse(result.stdout().contains("#include <string.h>"));
         assertFalse(result.stdout().contains("#include <complex.h>"));
         assertFalse(result.stdout().contains("#include <math.h>"));
-        assertTrue(result.stdout().contains("const Qubit q[2] = {0, 1};"));
-        assertFalse(result.stdout().contains("static const Qubit q[2] = {0, 1};"));
-        var mainIndex = result.stdout().indexOf("int main(void) {");
-        var qubitIndex = result.stdout().indexOf("const Qubit q[2] = {0, 1};");
-        assertTrue(mainIndex >= 0 && qubitIndex > mainIndex);
         assertTrue(result.stdout().contains("static void x(Qubit a) {"));
         assertTrue(result.stdout().contains("static void h(Qubit a) {"));
         assertTrue(result.stdout().contains("static void cx(Qubit a, Qubit b) {"));
@@ -72,19 +68,27 @@ class MainTest {
         assertTrue(result.stdout().contains("ctrl_begin(a);"));
         assertTrue(result.stdout().contains("ctrl_end();"));
         assertTrue(result.stdout().contains("""
-                int main(void) {
+                static void circuit(void) {
                     const Qubit q[2] = {0, 1};
                     bool c[2] = {false};
-
-                    pauli_tape_init(2);
 
                     h(q[0]);
                     cx(q[0], q[1]);
                     measure_register(q, c, 2);
 
-                    pauli_tape_free();
+                    output_bits("c", c, 2);
+                }
 
-                    print_bits("c", c, 2);
+                int main(int argc, char **argv) {
+                    size_t shots = parse_args(&argc, argv, 0, "");
+
+                    for (size_t shot = 0; shot < shots; ++shot) {
+                        pauli_tape_init(2);
+                        circuit();
+                        pauli_tape_free();
+                    }
+
+                    print_output();
                     return 0;
                 }"""));
         assertFalse(result.stdout().contains("GateContext"));
@@ -221,7 +225,7 @@ class MainTest {
 
         var generated = Files.readString(output, StandardCharsets.UTF_8);
         assertTrue(generated.contains("#include \"pauli_runtime.h\""));
-        assertTrue(generated.contains("int main(void) {"));
+        assertTrue(generated.contains("int main(int argc, char **argv) {"));
 
         for (var fileName : new String[]{
                 "pauli_runtime.h",
@@ -230,7 +234,8 @@ class MainTest {
                 "pauli_gates.h", "pauli_gates.c",
                 "pauli_state.h", "pauli_state.c",
                 "pauli_propagation.h", "pauli_propagation.c",
-                "pauli_measure.h", "pauli_measure.c"
+                "pauli_measure.h", "pauli_measure.c",
+                "pauli_shots.h", "pauli_shots.c"
         }) {
             assertTrue(Files.isRegularFile(tempDir.resolve(fileName)), "Missing runtime file: " + fileName);
         }

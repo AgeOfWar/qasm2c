@@ -25,7 +25,9 @@ final class CPauliQuantumEmitter {
             "pauli_propagation.h",
             "pauli_propagation.c",
             "pauli_measure.h",
-            "pauli_measure.c"
+            "pauli_measure.c",
+            "pauli_shots.h",
+            "pauli_shots.c"
     );
 
     private final CCodeWriter writer;

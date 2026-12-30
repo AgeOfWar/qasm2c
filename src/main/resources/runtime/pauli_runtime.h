@@ -5,5 +5,6 @@
 #include "pauli_tape.h"
 #include "pauli_gates.h"
 #include "pauli_measure.h"
+#include "pauli_shots.h"
 
 #endif
