@@ -1,5 +1,7 @@
 package it.unito.qasm2c;
 
+import it.unito.qasm2c.codegen.CCompiler;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -307,9 +309,82 @@ class MainTest {
             assertEquals("", result.stderr());
             assertTrue(result.stdout().contains("--lex"));
             assertTrue(result.stdout().contains("--parse"));
+            assertTrue(result.stdout().contains("--build"));
             assertTrue(result.stdout().contains("--output"));
             assertFalse(result.stdout().contains("--no-embed-runtime"));
         }
+    }
+
+    @Test
+    void buildsExecutableFromFile(@TempDir Path tempDir) throws IOException, InterruptedException {
+        Assumptions.assumeTrue(CCompiler.isAvailable(), "No C compiler available");
+
+        var input = tempDir.resolve("bell.qasm");
+        var isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
+        var executable = tempDir.resolve(isWindows ? "bell.exe" : "bell");
+        Files.writeString(input, """
+                OPENQASM 3.0;
+                include "stdgates.inc";
+                qubit[2] q;
+                output bit[2] c;
+                h q[0];
+                cx q[0], q[1];
+                c = measure q;
+                """, StandardCharsets.UTF_8);
+
+        var result = invoke("", "--build", input.toString());
+        assertEquals(0, result.exitCode(), result.stderr());
+        assertEquals("", result.stderr());
+        assertTrue(Files.isRegularFile(executable));
+        assertFalse(Files.exists(tempDir.resolve("pauli_runtime.h")));
+        assertFalse(Files.exists(tempDir.resolve("bell.c")));
+
+        var process = new ProcessBuilder(executable.toString(), "--shots=20")
+                .redirectErrorStream(true)
+                .start();
+        var stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, process.waitFor(), stdout);
+        assertTrue(stdout.contains("Shots: 20"), stdout);
+        assertTrue(stdout.contains("[c]"), stdout);
+    }
+
+    @Test
+    void buildsExecutableAndEmitsCWithBuildAndOutput(@TempDir Path tempDir) throws IOException, InterruptedException {
+        Assumptions.assumeTrue(CCompiler.isAvailable(), "No C compiler available");
+
+        var input = tempDir.resolve("bell.qasm");
+        var outDir = tempDir.resolve("out");
+        var cOutput = outDir.resolve("bell.c");
+        var isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
+        var executable = outDir.resolve(isWindows ? "bell.exe" : "bell");
+        Files.writeString(input, """
+                OPENQASM 3.0;
+                include "stdgates.inc";
+                qubit[2] q;
+                output bit[2] c;
+                h q[0];
+                cx q[0], q[1];
+                c = measure q;
+                """, StandardCharsets.UTF_8);
+
+        var result = invoke("", "--build", "-o", cOutput.toString(), input.toString());
+        assertEquals(0, result.exitCode(), result.stderr());
+        assertEquals("", result.stderr());
+        assertTrue(Files.isRegularFile(cOutput));
+        assertTrue(Files.isRegularFile(outDir.resolve("pauli_runtime.h")));
+        assertTrue(Files.isRegularFile(executable));
+        assertFalse(Files.exists(outDir.resolve("build.bat")));
+        try (var files = Files.list(outDir)) {
+            assertFalse(files.anyMatch(path -> path.getFileName().toString().endsWith(".obj")));
+        }
+
+        var process = new ProcessBuilder(executable.toString(), "--shots=20")
+                .redirectErrorStream(true)
+                .start();
+        var stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, process.waitFor(), stdout);
+        assertTrue(stdout.contains("Shots: 20"), stdout);
+        assertTrue(stdout.contains("[c]"), stdout);
     }
 
     @Test
@@ -317,6 +392,14 @@ class MainTest {
         var conflict = invoke("", "--lex", "--parse");
         assertEquals(1, conflict.exitCode());
         assertTrue(conflict.stderr().contains("cannot combine"));
+
+        var buildConflictLex = invoke("", "--build", "--lex");
+        assertEquals(1, buildConflictLex.exitCode());
+        assertTrue(buildConflictLex.stderr().contains("cannot combine"));
+
+        var buildConflictParse = invoke("", "--parse", "--build");
+        assertEquals(1, buildConflictParse.exitCode());
+        assertTrue(buildConflictParse.stderr().contains("cannot combine"));
 
         var missingOut = invoke("", "-o");
         assertEquals(1, missingOut.exitCode());

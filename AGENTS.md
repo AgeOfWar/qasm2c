@@ -25,14 +25,24 @@
 - **`semantic`**:
   - `IncludeResolver` (fuori da `QasmSemanticAnalyzer` per isolare I/O e parsing ricorsivo): risolve ricorsivamente gli `Include` con rilevamento cicli tramite sentinella `null` in `includes`, supporta `Path baseDir` in `FileSystemIncludeLoader` e fallback su `/stdlib/` (`StdlibIncludeLoader`, `DefaultIncludeLoader`).
   - `IncludeMerger`: espande la mappa degli include in un unico `QasmAst.Program` immutabile senza nodi `Include`, preservando gli `SourceSpan` originali dei singoli file.
-  - `Symbol` e `SymbolTable`: scope lessicali con catena verso il globale e lookup dei builtin OpenQASM 3.0 (`U`, costanti `pi`/`π`/`tau`/`τ`/`euler`/`ℇ`, funzioni matematiche/bit; `CX` non è builtin ma definito in `stdgates.inc`). Nessun dettaglio di layout/IR (`baseQubitIndex` appartiene alla futura fase IR).
+  - `Symbol` e `SymbolTable`: scope lessicali con catena verso il globale e lookup dei builtin OpenQASM 3.0 (`U`, costanti `pi`/`π`/`tau`/`τ`/`euler`/`ℇ`, funzioni matematiche/bit; `CX` non è builtin ma definito in `stdgates.inc`). Nessun dettaglio di layout/IR (il layout dei qubit appartiene alla fase `ir`).
   - `AstValidator` (Pass 1, solo AST): verifica versione (`3`/`3.x`), assenza di `Include` residui, vincoli strutturali (`qubit`/`gate`/`def`/`input`/`output` solo globali, body del `gate`, `break`/`continue` nei loop, `return` nelle `def`, divieto di indicizzare qubit formali nei `gate`) e rifiuto dei costrutti OpenQASM 3.0 fuori subset (`cal`, `defcal`, `defcalgrammar`, `extern`, `$qubit`, `box`, `delay`, `duration`, `stretch`, `durationof`).
   - `SymbolResolver` (Pass 2): risoluzione di scope, visibilità e binding dei simboli (`SymbolResolution` espone `globalSymbols` e `resolvedSymbols`, incluse le dichiarazioni).
   - `ConstEvaluator` (Pass 3): valutazione best-effort delle espressioni compile-time (`ConstEvaluation` espone `expressionValues` e `symbolValues`), coercizione delle dichiarazioni `const`, cast e builtin costanti (`pi`/`tau`/`euler`, `sin`..`floor`, `sizeof`, `real`/`imag`, `popcount`, `mod`).
   - `TypeChecker` (Pass 4): `SemanticType`, controllo tipi, arità, modificatori (`ctrl`/`negctrl`/`pow`/`inv`), broadcasting, mutabilità, array, indicizzazione/slicing, alias `let`, control-flow e `return` usando i valori in `ConstEvaluation` (`TypeCheckResult` espone `expressionTypes` e `symbolTypes`).
   - `AnalyzedQasmProgram`, `QasmSemanticAnalyzer`, `QasmSemanticException`: orchestrano `AstValidator`, `SymbolResolver`, `ConstEvaluator` e `TypeChecker` esponendo `program`, `symbols` (`SymbolResolution`), `constants` (`ConstEvaluation`) e `types` (`TypeCheckResult`).
-- **Fasi future**: `ir` (lowering: allocazione qubit `0..N-1`, inlining dei `gate`, broadcasting, valutazione espressioni → `double`) e `codegen` (generazione C).
-- **CLI** (`Main`): `--lex [file]`, `--parse [file]`, `-h`/`--help`; senza `--lex`/`--parse` esce con codice `1` finché il transpiler non è implementato.
+- **`ir`** (`QasmIr`, `QasmIrConverter`, `DeadCodeEliminator`): lowering tipizzato dall'AST analizzato (allocazione indici qubit `0..N-1`, espansione `let` e `for`, preservazione delle dichiarazioni `gate`/`def` e rimozione di `gate`/`def`/costanti inutilizzati).
+- **`codegen`** (`CCodeGenerator`, `CCodeWriter`, `CCompiler`, `CExpressionEmitter`, `CIdentifiers`, `CIncludes`, `CNameTable`, `CPauliQuantumEmitter`, `CStatementEmitter`, `CTypes`, `QasmCodegenException`): generazione C11 pulita con `static void circuit(...)` + `main` con loop `--shots=<N>` (o `main` diretto per programmi puramente classici), tracciamento on-demand degli header standard (`CIncludes`), macro `PI`/`TAU`/`EULER` (per programmi senza runtime), omissione dei suffissi `LL` superflui, copia automatica del runtime con `-o` e compilazione diretta in eseguibile via `CCompiler` (`gcc`/`clang`/`cc` o MSVC `cl`/`vcvars64.bat`).
+- **`runtime`** (`src/main/resources/runtime/`, 15 file C11 modulari):
+  - `pauli_runtime.h`: header ombrello che espone `pauli_common.h`, `pauli_tape.h`, `pauli_gates.h`, `pauli_measure.h`, `pauli_shots.h`.
+  - `pauli_common.{h,c}`: `Qubit = size_t`, SplitMix64 (`QASM2C_SEED`), macro compile-time `QASM2C_MAX_WEIGHT` e `QASM2C_COEFF_EPS`.
+  - `pauli_tape.{h,c}`: tape delle operazioni `U`/`CX`/`RESET`/`PROJECT` e inversione in-place.
+  - `pauli_gates.{h,c}`: stack dei modificatori `ctrl`/`negctrl`/`inv`, `U`, `gphase`, `reset`.
+  - `pauli_state.{h,c}`: hash table SoA di `Pauli` e troncamento in `pauli_should_truncate`.
+  - `pauli_propagation.{h,c}`: propagazione all'indietro Heisenberg `pauli_expectation_z`.
+  - `pauli_measure.{h,c}`: `measure`, `measure_register`.
+  - `pauli_shots.{h,c}`: `parse_args`, `output_*`, `print_output` con aggregazione `--shots=<N>` (stato interno `static`, zero allocazioni senza flag).
+- **CLI** (`Main`): `--lex`, `--parse`, `-o`/`--output <file>` (scrive il C e copia il runtime nella stessa directory se presenti qubit), `-b`/`--build` (compila in directory temporanea in un eseguibile nativo; combinato con `-o` emette sia il `.c`/runtime sia l'eseguibile nella stessa cartella), `-h`/`--help`; senza `-o`/`--build` emette il C su stdout.
 
 ## Regole semantiche OpenQASM 3.0 adottate
 - `include` ha semantica testuale diretta: i simboli sono visibili in ordine di apparizione (niente forward-reference, niente ricorsione nei `gate`/`def`, niente `#pragma once` implicito nei diamanti).
@@ -43,4 +53,7 @@
 
 ## Comandi (Windows PowerShell)
 - Eseguire tutti i test: `.\gradlew.bat test`
-- Eseguire la CLI: `.\gradlew.bat -q run --args="--parse examples/bell.qasm"`
+- Eseguire la CLI (parse): `.\gradlew.bat -q run --args="--parse examples/bell.qasm"`
+- Transpilare su file (copia il runtime accanto al `.c`): `.\gradlew.bat -q run --args="-o examples/bell.c examples/bell.qasm"`
+- Build diretta in eseguibile: `.\gradlew.bat -q run --args="--build examples/bell.qasm"`
+- Eseguire con più shot: `.\examples\bell.exe --shots=100`
