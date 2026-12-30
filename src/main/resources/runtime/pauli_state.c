@@ -154,11 +154,11 @@ static void pauli_state_grow(PauliState *state) {
 }
 
 void pauli_state_add(PauliState *state, const Pauli *slots, double coeff) {
-    int max_weight = QASM2C_MAX_WEIGHT;
+    size_t max_weight = pauli_max_weight();
     if (fabs(coeff) <= QASM2C_COEFF_EPS) {
         return;
     }
-    if (max_weight > 0 && pauli_weight(slots, state->qubit_count) > (size_t)max_weight) {
+    if (max_weight > 0 && pauli_weight(slots, state->qubit_count) > max_weight) {
         return;
     }
     if ((state->count + 1) * 10 >= state->capacity * 7) {

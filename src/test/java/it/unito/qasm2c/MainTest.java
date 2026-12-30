@@ -346,6 +346,27 @@ class MainTest {
         assertEquals(0, process.waitFor(), stdout);
         assertTrue(stdout.contains("Shots: 20"), stdout);
         assertTrue(stdout.contains("[c]"), stdout);
+
+        var maxWeightEq = new ProcessBuilder(executable.toString(), "--max-weight=1", "--shots=20")
+                .redirectErrorStream(true)
+                .start();
+        var maxWeightEqOut = new String(maxWeightEq.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, maxWeightEq.waitFor(), maxWeightEqOut);
+        assertTrue(maxWeightEqOut.contains("Shots: 20"), maxWeightEqOut);
+
+        var maxWeightSpace = new ProcessBuilder(executable.toString(), "--max-weight", "0")
+                .redirectErrorStream(true)
+                .start();
+        var maxWeightSpaceOut = new String(maxWeightSpace.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, maxWeightSpace.waitFor(), maxWeightSpaceOut);
+
+        for (var invalidArg : new String[]{"--max-weight=-1", "--max-weight=abc"}) {
+            var invalid = new ProcessBuilder(executable.toString(), invalidArg)
+                    .redirectErrorStream(true)
+                    .start();
+            var invalidOut = new String(invalid.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(invalid.waitFor() != 0, "Expected nonzero exit for " + invalidArg + ": " + invalidOut);
+        }
     }
 
     @Test

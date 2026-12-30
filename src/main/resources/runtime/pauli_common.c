@@ -7,6 +7,7 @@
 #include <time.h>
 
 static uint64_t qasm2c_rng_state = 0;
+static size_t qasm2c_max_weight = QASM2C_MAX_WEIGHT;
 
 static void pauli_rng_init(void) {
     static bool qasm2c_rng_seeded = false;
@@ -32,4 +33,12 @@ double pauli_random_unit(void) {
     z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
     z ^= z >> 31;
     return (double)(z >> 11) * (1.0 / 9007199254740992.0);
+}
+
+size_t pauli_max_weight(void) {
+    return qasm2c_max_weight;
+}
+
+void pauli_set_max_weight(size_t max_weight) {
+    qasm2c_max_weight = max_weight;
 }

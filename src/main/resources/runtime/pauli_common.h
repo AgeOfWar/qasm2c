@@ -28,5 +28,7 @@ typedef size_t Qubit;
 
 void pauli_fail(const char *message);
 double pauli_random_unit(void);
+size_t pauli_max_weight(void);
+void pauli_set_max_weight(size_t max_weight);
 
 #endif

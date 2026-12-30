@@ -37,23 +37,28 @@ static PauliShotHistogram *qasm2c_histograms = NULL;
 static size_t qasm2c_hist_count = 0;
 static size_t qasm2c_hist_capacity = 0;
 
-static size_t parse_positive_shots(const char *value) {
+static size_t parse_size_arg(const char *value, const char *flag, bool allow_zero) {
+    char message[128];
     if (value == NULL || value[0] == '\0') {
-        pauli_fail("--shots requires a positive integer");
+        snprintf(message, sizeof(message), "%s requires a %s integer", flag, allow_zero ? "non-negative" : "positive");
+        pauli_fail(message);
     }
     if (value[0] == '-' || value[0] == '+') {
-        pauli_fail("--shots must be a positive integer");
+        snprintf(message, sizeof(message), "%s must be a %s integer", flag, allow_zero ? "non-negative" : "positive");
+        pauli_fail(message);
     }
     for (const char *p = value; *p != '\0'; p++) {
         if (*p < '0' || *p > '9') {
-            pauli_fail("--shots must be a positive integer");
+            snprintf(message, sizeof(message), "%s must be a %s integer", flag, allow_zero ? "non-negative" : "positive");
+            pauli_fail(message);
         }
     }
     errno = 0;
     char *end = NULL;
     unsigned long long parsed = strtoull(value, &end, 10);
-    if (errno == ERANGE || end == value || *end != '\0' || parsed == 0 || parsed > (unsigned long long)SIZE_MAX) {
-        pauli_fail("--shots must be a positive integer");
+    if (errno == ERANGE || end == value || *end != '\0' || (!allow_zero && parsed == 0) || parsed > (unsigned long long)SIZE_MAX) {
+        snprintf(message, sizeof(message), "%s must be a %s integer", flag, allow_zero ? "non-negative" : "positive");
+        pauli_fail(message);
     }
     return (size_t)parsed;
 }
@@ -92,25 +97,42 @@ size_t parse_args(int *argc, char **argv, int expected_inputs, const char *usage
     pauli_shots_reset();
 
     size_t shots = 0;
-    bool found = false;
+    bool shots_found = false;
+    size_t max_weight = QASM2C_MAX_WEIGHT;
+    bool max_weight_found = false;
     int write_index = 1;
     for (int i = 1; i < *argc; i++) {
         const char *arg = argv[i];
         if (strncmp(arg, "--shots=", 8) == 0) {
-            if (found) {
+            if (shots_found) {
                 pauli_fail("--shots specified more than once");
             }
-            shots = parse_positive_shots(arg + 8);
-            found = true;
+            shots = parse_size_arg(arg + 8, "--shots", false);
+            shots_found = true;
         } else if (strcmp(arg, "--shots") == 0) {
-            if (found) {
+            if (shots_found) {
                 pauli_fail("--shots specified more than once");
             }
             if (i + 1 >= *argc) {
                 pauli_fail("--shots requires a positive integer");
             }
-            shots = parse_positive_shots(argv[++i]);
-            found = true;
+            shots = parse_size_arg(argv[++i], "--shots", false);
+            shots_found = true;
+        } else if (strncmp(arg, "--max-weight=", 13) == 0) {
+            if (max_weight_found) {
+                pauli_fail("--max-weight specified more than once");
+            }
+            max_weight = parse_size_arg(arg + 13, "--max-weight", true);
+            max_weight_found = true;
+        } else if (strcmp(arg, "--max-weight") == 0) {
+            if (max_weight_found) {
+                pauli_fail("--max-weight specified more than once");
+            }
+            if (i + 1 >= *argc) {
+                pauli_fail("--max-weight requires a non-negative integer");
+            }
+            max_weight = parse_size_arg(argv[++i], "--max-weight", true);
+            max_weight_found = true;
         } else {
             argv[write_index++] = argv[i];
         }
@@ -119,15 +141,16 @@ size_t parse_args(int *argc, char **argv, int expected_inputs, const char *usage
 
     if (*argc != expected_inputs + 1) {
         if (usage_args != NULL && usage_args[0] != '\0') {
-            fprintf(stderr, "Usage: %s [--shots=<N>] %s\n", argv[0], usage_args);
+            fprintf(stderr, "Usage: %s [--shots=<N>] [--max-weight=<W>] %s\n", argv[0], usage_args);
         } else {
-            fprintf(stderr, "Usage: %s [--shots=<N>]\n", argv[0]);
+            fprintf(stderr, "Usage: %s [--shots=<N>] [--max-weight=<W>]\n", argv[0]);
         }
         exit(EXIT_FAILURE);
     }
 
-    qasm2c_aggregate = found;
-    qasm2c_requested_shots = found ? shots : 1;
+    pauli_set_max_weight(max_weight_found ? max_weight : QASM2C_MAX_WEIGHT);
+    qasm2c_aggregate = shots_found;
+    qasm2c_requested_shots = shots_found ? shots : 1;
     return qasm2c_requested_shots;
 }
 

@@ -35,13 +35,13 @@
 - **`codegen`** (`CCodeGenerator`, `CCodeWriter`, `CCompiler`, `CExpressionEmitter`, `CIdentifiers`, `CIncludes`, `CNameTable`, `CPauliQuantumEmitter`, `CStatementEmitter`, `CTypes`, `QasmCodegenException`): generazione C11 pulita con `static void circuit(...)` + `main` con loop `--shots=<N>` (o `main` diretto per programmi puramente classici), tracciamento on-demand degli header standard (`CIncludes`), macro `PI`/`TAU`/`EULER` (per programmi senza runtime), omissione dei suffissi `LL` superflui, copia automatica del runtime con `-o` e compilazione diretta in eseguibile via `CCompiler` (`gcc`/`clang`/`cc` o MSVC `cl`/`vcvars64.bat`).
 - **`runtime`** (`src/main/resources/runtime/`, 15 file C11 modulari):
   - `pauli_runtime.h`: header ombrello che espone `pauli_common.h`, `pauli_tape.h`, `pauli_gates.h`, `pauli_measure.h`, `pauli_shots.h`.
-  - `pauli_common.{h,c}`: `Qubit = size_t`, SplitMix64 (`QASM2C_SEED`), macro compile-time `QASM2C_MAX_WEIGHT` e `QASM2C_COEFF_EPS`.
+  - `pauli_common.{h,c}`: `Qubit = size_t`, SplitMix64 (`QASM2C_SEED`), peso massimo runtime (`pauli_max_weight`/`pauli_set_max_weight`, default compile-time `QASM2C_MAX_WEIGHT`) e macro compile-time `QASM2C_COEFF_EPS`.
   - `pauli_tape.{h,c}`: tape delle operazioni `U`/`CX`/`RESET`/`PROJECT` e inversione in-place.
   - `pauli_gates.{h,c}`: stack dei modificatori `ctrl`/`negctrl`/`inv`, `U`, `gphase`, `reset`.
   - `pauli_state.{h,c}`: hash table SoA di `Pauli` e troncamento in `pauli_should_truncate`.
   - `pauli_propagation.{h,c}`: propagazione all'indietro Heisenberg `pauli_expectation_z`.
   - `pauli_measure.{h,c}`: `measure`, `measure_register`.
-  - `pauli_shots.{h,c}`: `parse_args`, `output_*`, `print_output` con aggregazione `--shots=<N>` (stato interno `static`, zero allocazioni senza flag).
+  - `pauli_shots.{h,c}`: `parse_args`, `output_*`, `print_output` con aggregazione `--shots=<N>` e flag `--max-weight=<W>` (stato interno `static`, zero allocazioni senza `--shots`).
 - **CLI** (`Main`): `--lex`, `--parse`, `-o`/`--output <file>` (scrive il C e copia il runtime nella stessa directory se presenti qubit), `-b`/`--build` (compila in directory temporanea in un eseguibile nativo; combinato con `-o` emette sia il `.c`/runtime sia l'eseguibile nella stessa cartella), `-h`/`--help`; senza `-o`/`--build` emette il C su stdout.
 
 ## Regole semantiche OpenQASM 3.0 adottate

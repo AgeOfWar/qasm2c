@@ -1,6 +1,6 @@
 # QASM2C
 
-Transpiler da **OpenQASM 3.0** puro a **C11** scritto in **Java 25**, corredato da un runtime C modulare basato su **Pauli Propagation** (propagazione all'indietro in Heisenberg picture).
+Transpiler da **OpenQASM 3.0** a **C11** scritto in **Java 25**, corredato da un runtime C basato su **Pauli Propagation** (propagazione all'indietro).
 
 ## Pipeline
 
@@ -37,7 +37,7 @@ Usage: qasm2c [--lex | --parse | --build] [-o file] [file]
 | Ispezionare i token del lexer | `.\gradlew.bat -q run --args="--lex examples/bell.qasm"` |
 | Ispezionare l'AST | `.\gradlew.bat -q run --args="--parse examples/bell.qasm"` |
 
-### Esempio end-to-end
+### Esempio
 
 Dato `bell.qasm`:
 
@@ -51,6 +51,55 @@ output bit[2] c;
 h q[0];
 cx q[0], q[1];
 c = measure q;
+```
+
+Codice C generato (`bell.c`):
+
+```c
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "pauli_runtime.h"
+
+static void x(Qubit a) {
+    U(PI, 0, PI, a);
+    gphase(-PI / 2);
+}
+
+static void h(Qubit a) {
+    U(PI / 2, 0, PI, a);
+    gphase(-PI / 4);
+}
+
+static void cx(Qubit a, Qubit b) {
+    ctrl_begin(a);
+    x(b);
+    ctrl_end();
+}
+
+static void circuit(void) {
+    const Qubit q[2] = {0, 1};
+    bool c[2] = {false};
+
+    h(q[0]);
+    cx(q[0], q[1]);
+    measure_register(q, c, 2);
+
+    output_bits("c", c, 2);
+}
+
+int main(int argc, char **argv) {
+    size_t shots = parse_args(&argc, argv, 0, "");
+
+    for (size_t shot = 0; shot < shots; ++shot) {
+        pauli_tape_init(2);
+        circuit();
+        pauli_tape_free();
+    }
+
+    print_output();
+    return 0;
+}
 ```
 
 Compilazione ed esecuzione:
@@ -91,71 +140,36 @@ Se il circuito dichiara variabili `input`, vanno passate da riga di comando nell
 
 ### Compilazione manuale del C generato
 
-Dopo aver generato `bell.c` con `-o`, i 15 file `pauli_*.{h,c}` del runtime sono già presenti nella stessa cartella:
+Dopo aver generato `bell.c` con `-o`:
 
 - **GCC / Clang**:
   ```bash
   gcc -O2 -std=c11 -I. bell.c pauli_*.c -lm -o bell
   ```
-- **MSVC (`cl`)** (da Developer Command Prompt / dopo `vcvars64.bat`):
+
+### Opzioni dell'eseguibile
+
+- `--shots=<N>` / `--shots <N>`: esegue il circuito `N` volte e stampa distribuzioni, percentuali e marginali (`P(0)`/`P(1)` per `bit`/`bit[N]`, `P(true)`/`P(false)` per `bool`, media per `int`/`uint`/`float`, conteggi per `complex`).
+- `--max-weight=<W>` / `--max-weight <W>`: imposta a runtime il pesomassimo delle stringhe di Pauli mantenute nella propagazione (`0` = nessuntroncamento).
+- `QASM2C_SEED`: variabile d'ambiente numerica per inizializzare in mododeterministico il PRNG **SplitMix64** (se assente usa `time(NULL)`).
   ```powershell
-  cl /nologo /O2 /std:c11 /D_CRT_SECURE_NO_WARNINGS /I. bell.c pauli_*.c /Fe:bell.exe
+  $env:QASM2C_SEED = "42"
+  .\bell.exe --shots=100 --max-weight=4
   ```
-
-### Opzioni dell'eseguibile e del runtime
-
-- **A runtime**
-  - `--shots=<N>` / `--shots <N>`: esegue il circuito `N` volte e stampa distribuzioni, percentuali e marginali (`P(0)`/`P(1)` per `bit`/`bit[N]`, `P(true)`/`P(false)` per `bool`, media per `int`/`uint`/`float`, conteggi per `complex`). Richiede un intero decimale strettamente positivo `<= SIZE_MAX`; non può essere ripetuto.
-  - `QASM2C_SEED`: variabile d'ambiente numerica per inizializzare in modo deterministico il PRNG **SplitMix64** (se assente usa `time(NULL)`).
-    ```powershell
-    $env:QASM2C_SEED = "42"
-    .\bell.exe --shots=100
-    ```
-- **A compile-time** (quando compili manualmente il C generato)
-  - `QASM2C_MAX_WEIGHT` (default `0`): peso massimo delle stringhe di Pauli mantenute nella propagazione (`0` = nessun troncamento).
-  - `QASM2C_COEFF_EPS` (default `1e-12`): soglia sotto la quale un coefficiente viene troncato a zero.
-  ```bash
-  gcc -O2 -std=c11 -DQASM2C_MAX_WEIGHT=4 -DQASM2C_COEFF_EPS=1e-6 bell.c pauli_*.c -lm -o bell
-  ```
-
-### Eseguire i test
-
-```powershell
-.\gradlew.bat test
-```
 
 ## Cosa non è ancora supportato
 
-### OpenQASM 2.0 (escluso per scelta)
-
-Non è prevista retrocompatibilità con OpenQASM 2.0: sono accettate solo le intestazioni `OPENQASM 3;` / `OPENQASM 3.x;` (opzionali nei file `.inc`). Costrutti legacy come `qreg`, `creg`, `opaque`, `measure q -> c` e `qelib1.inc` vengono rifiutati.
-
-### Costrutti OpenQASM 3.0 esclusi in analisi semantica
-
-- **Calibrazione e funzioni esterne**: `cal`, `defcal`, `defcalgrammar`, `extern`.
-- **Qubit hardware e timing/scheduling**: qubit fisici (`$0`, ...), `box`, `delay`, `duration`, `stretch`, `durationof`, letterali temporali e specificatori di durata sulle chiamate a gate/`gphase`.
-- **Visibilità e ricorsione**: gli `include` hanno semantica testuale in ordine di apparizione; non sono supportati forward-reference, ricorsione in `gate`/`def` né deduplicazione implicita (`#pragma once`) degli include a diamante.
-- **Vincoli di scope**: `qubit`, `gate`, `def`, `input` e `output` sono ammessi solo a scope globale; nei body dei `gate` non si possono indicizzare qubit formali né usare costrutti diversi da chiamate a gate/`gphase`/`barrier`.
-
-### Limitazioni in IR
-
+- Calibrazione e funzioni esterne: `cal`, `defcal`, `defcalgrammar`, `extern`.
+- Qubit hardware e timing/scheduling: qubit fisici (`$0`, ...), `box`, `delay`, `duration`, `stretch`, `durationof`, letterali temporali e specificatori di durata sulle chiamate a gate/`gphase`.
+- le chiamate ricorsive in `def` non sono supportate.
 - Concatenazione di alias con `++`.
-
-### Limitazioni in codegen C
-
-- **Modificatore `pow(...)`**: non ancora emesso dal codegen (anche se la primitiva interna è presente nel runtime). Di conseguenza falliscono in codegen i gate di `stdgates.inc` definiti tramite `pow`:
-  - `s`, `sdg`, `t`, `tdg`, `sx`
-  - Workaround: usare le rotazioni equivalenti (`p(pi / 2)`, `p(-pi / 2)`, `p(pi / 4)`, `p(-pi / 4)`, `rx(pi / 2)`).
-- **Indicizzazione, array e parametri**:
-  - slicing (`[a:b]`) e set di indici (`[{0, 2}]`);
-  - assegnamenti parziali su array multidimensionali;
-  - array literal fuori da dichiarazioni/inizializzatori;
-  - riferimenti ad array (`readonly`/`mutable array[...]`) come parametri.
-- **Operazioni su `bit[N]` e misure**:
-  - su `bit[N]` sono supportati solo `==` e `!=` tra due registri (niente `~`, `&`, `|`, `^`, shift, confronti con scalari o cast tra `bit[N]` e altri tipi);
-  - `measure` su un intero registro è ammessa solo come statement o come assegnamento diretto (`c = measure q;`), non come sotto-espressione.
-- **Builtin non supportate in codegen**: `popcount`, `rotl`, `rotr` (e `sizeof` su tipi non-array).
-- **Tipi `input` / `output`**:
-  - `array` non è supportato né come `input` né come `output`;
-  - `complex` non è supportato come `input`.
-- **Portabilità `complex` con MSVC**: il codice generato per `complex` usa `double complex` C11 (`<complex.h>`), supportato da `gcc` e `clang` ma non dal compilatore C di MSVC.
+- Modificatore `pow(...)`, di conseguenza falliscono in codegen i gate di `stdgates.inc` definiti tramite `pow`: `s`, `sdg`, `t`, `tdg`, `sx`
+- slicing (`[a:b]`) e set di indici (`[{0, 2}]`);
+- assegnamenti parziali su array multidimensionali;
+- array literal fuori da dichiarazioni/inizializzatori;
+- riferimenti ad array (`readonly`/`mutable array[...]`) come parametri.
+- su `bit[N]` sono supportati solo `==` e `!=` tra due registri (niente`~`, `&`, `|`, `^`, shift, confronti con scalari o cast tra `bit[N]` ealtri tipi);
+- `measure` su un intero registro è ammessa solo come statement o comeassegnamento diretto (`c = measure q;`), non come sotto-espressione.
+- `popcount`, `rotl`, `rotr` (e `sizeof` su tipi non-array).
+- `array` non è supportato né come `input` né come `output`, `complex` non è supportato come `input`.
+- il codice generato per `complex` usa `double complex` C11 (`<complex.h>`), supportato da `gcc` e `clang` ma non dal compilatore C di MSVC.
