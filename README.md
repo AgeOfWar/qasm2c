@@ -150,10 +150,8 @@ Dopo aver generato `bell.c` con `-o`:
 ### Opzioni dell'eseguibile
 
 - `--shots=<N>` / `--shots <N>`: esegue il circuito `N` volte e stampa distribuzioni, percentuali e marginali (`P(0)`/`P(1)` per `bit`/`bit[N]`, `P(true)`/`P(false)` per `bool`, media per `int`/`uint`/`float`, conteggi per `complex`).
-- `--max-weight=<W>` / `--max-weight <W>`: imposta a runtime il pesomassimo delle stringhe di Pauli mantenute nella propagazione (`0` = nessuntroncamento).
-- `QASM2C_SEED`: variabile d'ambiente numerica per inizializzare in mododeterministico il PRNG **SplitMix64** (se assente usa `time(NULL)`).
+- `--max-weight=<W>` / `--max-weight <W>`: imposta a runtime il pesomassimo delle stringhe di Pauli mantenute nella propagazione (`0` = nessun troncamento).
   ```powershell
-  $env:QASM2C_SEED = "42"
   .\bell.exe --shots=100 --max-weight=4
   ```
 
